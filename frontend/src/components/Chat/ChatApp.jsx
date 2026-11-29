@@ -12,17 +12,16 @@ import {
   apiBurnNoteAction, 
   apiDeleteMessage,
   apiReactMessage,
-  clearAuthToken,
   getAuthToken,
 } from '../../services/api';
 import { initSocket, getSocket, disconnectSocket } from '../../services/socket';
-import { sounds } from '../../utils/soundEffects';
-import { registerServiceWorker, subscribeToPush, unsubscribeFromPush } from '../../utils/pushNotifications';
+import { showMessageNotification, subscribeToPush, unsubscribeFromPush } from '../../utils/pushNotifications';
 
 export default function ChatApp({ sessionUser, initialPartner, onPanicExit, theme, onToggleTheme }) {
   const [currentUser, setCurrentUser] = useState(sessionUser);
   const [partner, setPartner] = useState(initialPartner);
   const [isPartnerOnline, setIsPartnerOnline] = useState(false);
+  const [isPartnerPresenceKnown, setIsPartnerPresenceKnown] = useState(false);
   const [isPartnerTyping, setIsPartnerTyping] = useState(false);
 
   const [messages, setMessages] = useState([]);
@@ -66,12 +65,6 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const [lightboxImageUrl, setLightboxImageUrl] = useState(null);
   const [infoModalMessage, setInfoModalMessage] = useState(null);
 
-  // Ref to track if media picker, camera, or call is currently open (to prevent accidental panic exit on mobile)
-  const isBusyRef = useRef(false);
-  isBusyRef.current = cameraOpen || Boolean(callState) || settingsOpen;
-
-  const isDark = theme === 'dark';
-
   // Wallpaper change handler
   const handleSelectWallpaper = (wpId) => {
     setActiveWallpaper(wpId);
@@ -100,55 +93,26 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       : 'granted';
 
     if (perm === 'granted') {
-      setNotificationsEnabled(true);
-      localStorage.setItem('roomchat_notifications', 'true');
-
       // Subscribe to web push (background notifications)
       const token = getAuthToken();
       if (token) {
         const ok = await subscribeToPush(token);
         if (ok) {
-          new Notification('RoomChat', {
+          setNotificationsEnabled(true);
+          localStorage.setItem('roomchat_notifications', 'true');
+          showMessageNotification({
+            title: 'RoomChat',
             body: `Notifications enabled! You'll be alerted even when the tab is closed.`,
             icon: partner?.avatarUrl || '/favicon.svg',
           });
+        } else {
+          alert('Could not enable background push notifications. Check that this site uses HTTPS and the server has VAPID keys configured.');
         }
       }
     } else {
       alert('Notification permission was denied in your browser settings.');
     }
   };
-
-  // 🚨 Emergency Stealth & Tab Switch Detection (Safe on mobile during calls/camera)
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      // Don't panic exit if user is actively in a camera modal or WebRTC call!
-      if (document.hidden && !isBusyRef.current) {
-        // Tab minimize / app backgrounded
-        // Clean disconnect
-        disconnectSocket();
-        clearAuthToken();
-        onPanicExit();
-      }
-    };
-
-    window.history.pushState(null, '', window.location.href);
-    const handlePopState = () => {
-      if (!isBusyRef.current) {
-        disconnectSocket();
-        clearAuthToken();
-        onPanicExit();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('popstate', handlePopState);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('popstate', handlePopState);
-    };
-  }, [onPanicExit]);
 
   // Load chat history
   useEffect(() => {
@@ -176,12 +140,14 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     // Presence & Last Seen updates
     socket.on('presence_status', (data) => {
       if (data.userId?.toLowerCase() === partnerRef.current?.userId?.toLowerCase()) {
+        setIsPartnerPresenceKnown(true);
         setIsPartnerOnline(Boolean(data.isOnline));
         if (data.lastSeen !== undefined) {
           setPartner((prev) => ({ ...prev, lastSeen: data.lastSeen }));
         }
       }
       if (data.partnerOnline !== undefined) {
+        setIsPartnerPresenceKnown(true);
         setIsPartnerOnline(Boolean(data.partnerOnline));
       }
       if (data.partnerLastSeen !== undefined) {
@@ -214,19 +180,14 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         socket.emit('message_delivered', { messageId: newMsg._id });
         socket.emit('message_read', { messageId: newMsg._id });
 
-        // Play gentle audio sound ping
-        sounds.playMessagePing();
-
         // Trigger browser notification if enabled
-        if (localStorage.getItem('roomchat_notifications') === 'true' && 'Notification' in window && Notification.permission === 'granted') {
-          try {
-            const previewText = newMsg.text || (newMsg.type === 'image' ? '📷 Photo' : newMsg.type === 'audio' ? '🎵 Voice note' : 'New message');
-            new Notification(partnerRef.current?.displayName || 'Partner', {
-              body: previewText,
-              icon: partnerRef.current?.avatarUrl || '/favicon.svg',
-              tag: 'roomchat_msg',
-            });
-          } catch {}
+        if (localStorage.getItem('roomchat_notifications') === 'true') {
+          const previewText = newMsg.text || (newMsg.type === 'image' ? '📷 Photo' : newMsg.type === 'audio' ? '🎵 Voice note' : 'New message');
+          showMessageNotification({
+            title: partnerRef.current?.displayName || 'Partner',
+            body: previewText,
+            icon: partnerRef.current?.avatarUrl || '/favicon.svg',
+          });
         }
       }
     });
@@ -425,10 +386,11 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
 
   // Start outgoing call
   const handleStartCall = (callType) => {
-    if (!isPartnerOnline) {
+    if (isPartnerPresenceKnown && !isPartnerOnline) {
       alert(`${partner?.displayName || 'Partner'} is currently offline. Calls can only connect when your partner is online.`);
       return;
     }
+
     setCallState({
       mode: 'outgoing',
       callType: callType || 'video',
@@ -437,6 +399,8 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       callerId: partner?.userId,
     });
   };
+
+  const handleCloseCall = useCallback(() => setCallState(null), []);
 
   return (
     <div className="fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden bg-[#0a081a] text-white select-none transition-colors">
@@ -487,7 +451,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         partner={partner}
         currentUser={currentUser}
         socket={activeSocket || getSocket()}
-        onClose={() => setCallState(null)}
+        onClose={handleCloseCall}
       />
 
       {/* Camera Modal */}

@@ -165,6 +165,13 @@ npm run dev
 7. You now have a live, synchronized, sub-second encrypted channel between Alex and Sam!
 8. Press `[Esc]` twice or click **`Stealth Exit`** to instantly wipe all credentials and return to the To-Do list.
 
+### 5. Live Calls and Web Push
+- Calls use WebRTC for audio/video media and Socket.IO only for call signaling. Camera/microphone access requires HTTPS in production (localhost is allowed for development).
+- The app gathers ICE candidates into the offer/answer before sending it, avoiding early candidates being lost before the incoming-call UI mounts.
+- STUN can establish direct calls when both networks allow it. For restrictive NATs or carrier networks, configure a TURN relay. A self-hosted coturn server is free software but needs a reachable server; alternatively use a TURN provider. Set `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` in the frontend environment and rebuild. TURN credentials are shipped to browsers, so use short-lived credentials where supported.
+- Web Push needs HTTPS, browser notification permission, and backend `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`. Generate them with `npx web-push generate-vapid-keys`. Push subscriptions are stored in MongoDB when configured; memory-only local mode loses them when the backend restarts.
+- Message ticks show server accepted (single), recipient connected/delivered (double), and read (blue double). Delivery requires the recipient's app socket to reconnect; push alerts require the recipient to have enabled push first.
+
 ---
 
 ## 🌐 Production Deployment Guide

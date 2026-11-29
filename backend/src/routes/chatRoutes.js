@@ -31,7 +31,7 @@ router.get('/push-key', (req, res) => {
 });
 
 // Web Push: save/update subscription for logged-in user
-router.post('/push-subscribe', (req, res) => {
+router.post('/push-subscribe', async (req, res) => {
   const { subscription } = req.body;
   if (!subscription || !subscription.endpoint) {
     return res.status(400).json({ success: false, error: 'Invalid subscription' });
@@ -39,15 +39,20 @@ router.post('/push-subscribe', (req, res) => {
   const userId = req.user?.userId;
   if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
 
-  saveSubscription(userId, subscription);
+  try {
+    await saveSubscription(userId, subscription);
+  } catch (error) {
+    console.error('[WebPush] Could not save subscription:', error.message);
+    return res.status(500).json({ success: false, error: 'Could not save push subscription' });
+  }
   console.log(`[WebPush] Subscription saved for ${userId}`);
   res.json({ success: true, message: 'Subscribed to push notifications' });
 });
 
 // Web Push: unsubscribe
-router.post('/push-unsubscribe', (req, res) => {
+router.post('/push-unsubscribe', async (req, res) => {
   const userId = req.user?.userId;
-  if (userId) removeSubscription(userId);
+  if (userId && req.body?.endpoint) await removeSubscription(userId, req.body.endpoint);
   res.json({ success: true });
 });
 

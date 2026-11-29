@@ -20,6 +20,35 @@ const ICE_SERVERS = {
   ],
 };
 
+// STUN discovers a direct route; TURN relays media when NAT/firewalls prevent one.
+// Supply comma-separated VITE_TURN_URLS plus VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL
+// for deployments where direct ICE connectivity is unavailable.
+if (import.meta.env.VITE_TURN_URLS) {
+  ICE_SERVERS.iceServers.push({
+    urls: import.meta.env.VITE_TURN_URLS.split(',').map((url) => url.trim()).filter(Boolean),
+    username: import.meta.env.VITE_TURN_USERNAME,
+    credential: import.meta.env.VITE_TURN_CREDENTIAL,
+  });
+}
+
+// Send SDP only after ICE gathering finishes. This avoids losing early trickle
+// candidates before the receiver has received the incoming-call event/listeners.
+const waitForIceGathering = (pc) => new Promise((resolve) => {
+  if (pc.iceGatheringState === 'complete') return resolve();
+  let timeoutId;
+  const finish = () => {
+    pc.removeEventListener('icegatheringstatechange', onStateChange);
+    if (timeoutId) clearTimeout(timeoutId);
+    resolve();
+  };
+  const onStateChange = () => {
+    if (pc.iceGatheringState === 'complete') finish();
+  };
+  pc.addEventListener('icegatheringstatechange', onStateChange);
+  // Do not leave the call hanging indefinitely on a broken network.
+  timeoutId = setTimeout(finish, 8000);
+});
+
 export default function CallModal({
   callState, // null | { mode: 'outgoing' | 'incoming' | 'connected', callType: 'video' | 'audio', callerName, callerAvatar, callerId, offer }
   partner,
@@ -27,7 +56,7 @@ export default function CallModal({
   socket,
   onClose,
 }) {
-  const [callMode, setCallMode] = useState(callState?.mode || 'outgoing');
+  const [callMode, setCallMode] = useState(callState?.mode || 'idle');
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
@@ -49,11 +78,9 @@ export default function CallModal({
   const partnerName = callState?.callerName || partner?.displayName || 'Partner';
   const partnerAvatar = callState?.callerAvatar || partner?.avatarUrl;
 
-  // Sync mode when callState prop changes
+  // Keep the modal idle when closed so it never starts a ringtone without a call.
   useEffect(() => {
-    if (callState?.mode) {
-      setCallMode(callState.mode);
-    }
+    setCallMode(callState?.mode || 'idle');
   }, [callState?.mode]);
 
   // Clean up all resources
@@ -83,7 +110,9 @@ export default function CallModal({
 
   // Sound effects & ringtone management
   useEffect(() => {
-    if (callMode === 'incoming') {
+    if (!callState || callMode === 'idle') {
+      sounds.stopAll();
+    } else if (callMode === 'incoming') {
       setStatusText(`Incoming ${isVideo ? 'Video' : 'Voice'} Call`);
       sounds.startIncomingRingtone();
     } else if (callMode === 'outgoing') {
@@ -115,13 +144,22 @@ export default function CallModal({
     return () => {
       sounds.stopAll();
     };
-  }, [callMode, isVideo]);
+  }, [callMode, isVideo, callState]);
 
   // Initialize Peer Connection & Local Stream
   const initPeerConnection = async (type) => {
     try {
       const pc = new RTCPeerConnection(ICE_SERVERS);
       peerConnectionRef.current = pc;
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setCallMode('connected');
+        } else if (pc.connectionState === 'failed') {
+          setStatusText('Could not connect. Check network or TURN settings.');
+        } else if (pc.connectionState === 'connecting') {
+          setStatusText('Connecting media...');
+        }
+      };
 
       // Remote track listener
       pc.ontrack = (event) => {
@@ -137,13 +175,6 @@ export default function CallModal({
             remoteAudioRef.current.srcObject = remoteStreamRef.current;
             remoteAudioRef.current.play().catch(() => {});
           }
-        }
-      };
-
-      // ICE candidates
-      pc.onicecandidate = (event) => {
-        if (event.candidate && socket) {
-          socket.emit('ice_candidate', { candidate: event.candidate });
         }
       };
 
@@ -189,7 +220,12 @@ export default function CallModal({
     let isMounted = true;
     const startCall = async () => {
       const result = await initPeerConnection(callState.callType);
-      if (!result || !isMounted) return;
+      if (!result) return;
+      if (!isMounted) {
+        result.stream.getTracks().forEach((track) => track.stop());
+        result.pc.close();
+        return;
+      }
       const { pc } = result;
 
       try {
@@ -198,10 +234,12 @@ export default function CallModal({
           offerToReceiveVideo: isVideo,
         });
         await pc.setLocalDescription(offer);
+        await waitForIceGathering(pc);
+        if (!isMounted || pc.signalingState === 'closed') return;
 
         socket.emit('call_user', {
           callType: callState.callType,
-          offer,
+          offer: pc.localDescription,
         });
       } catch (err) {
         console.error('Offer creation error:', err);
@@ -225,7 +263,7 @@ export default function CallModal({
       if (pc && pc.signalingState !== 'stable') {
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(answer));
-          setCallMode('connected');
+          setStatusText('Connecting media...');
 
           // Process queued ICE candidates
           while (pendingCandidatesRef.current.length > 0) {
@@ -339,12 +377,13 @@ export default function CallModal({
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+      await waitForIceGathering(pc);
 
       if (socket) {
-        socket.emit('answer_call', { answer });
+        socket.emit('answer_call', { answer: pc.localDescription });
       }
 
-      setCallMode('connected');
+      setStatusText('Connecting media...');
     } catch (err) {
       console.error('Accept call error:', err);
       handleEndCall();

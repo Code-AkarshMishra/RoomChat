@@ -33,6 +33,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    pushSubscriptions: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
     lastSeen: {
       type: Date,
       default: null,

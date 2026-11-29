@@ -37,6 +37,27 @@ export const registerServiceWorker = async () => {
   }
 };
 
+export const showMessageNotification = async ({ title, body, icon }) => {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.ready;
+      await registration.showNotification(title, {
+        body,
+        icon: icon || '/favicon.svg',
+        tag: 'roomchat_msg',
+        data: { url: '/' },
+      });
+      return;
+    }
+
+    new Notification(title, { body, icon: icon || '/favicon.svg', tag: 'roomchat_msg' });
+  } catch (err) {
+    console.warn('[Push] Could not show message notification:', err);
+  }
+};
+
 /**
  * Subscribe this user to web push notifications.
  * - Requests notification permission if not already granted
@@ -72,8 +93,7 @@ export const subscribeToPush = async (authToken) => {
     const existingSub = await registration.pushManager.getSubscription();
     if (existingSub) {
       // Already subscribed — just re-send to backend in case server restarted
-      await sendSubscriptionToServer(existingSub, authToken);
-      return true;
+      return await sendSubscriptionToServer(existingSub, authToken);
     }
 
     // 5. Create new push subscription
@@ -83,9 +103,9 @@ export const subscribeToPush = async (authToken) => {
     });
 
     // 6. Send subscription to backend
-    await sendSubscriptionToServer(subscription, authToken);
-    console.log('[Push] ✅ Push subscription active');
-    return true;
+    const saved = await sendSubscriptionToServer(subscription, authToken);
+    if (saved) console.log('[Push] ✅ Push subscription active');
+    return saved;
   } catch (err) {
     console.warn('[Push] Subscribe failed:', err);
     return false;
@@ -100,7 +120,18 @@ export const unsubscribeFromPush = async (authToken) => {
     if (!('serviceWorker' in navigator)) return;
     const registration = await navigator.serviceWorker.ready;
     const sub = await registration.pushManager.getSubscription();
-    if (sub) await sub.unsubscribe();
+    if (sub) {
+      await fetch(PUSH_UNSUBSCRIBE_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ endpoint: sub.endpoint }),
+      }).catch(() => {});
+      await sub.unsubscribe();
+      return;
+    }
 
     // Also notify backend
     await fetch(PUSH_UNSUBSCRIBE_URL, {

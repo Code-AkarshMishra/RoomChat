@@ -428,8 +428,8 @@ const setupSocketHandlers = (io) => {
         offer: payload.offer,
       };
 
-      // Emit to room AND directly to all partner sockets
-      socket.to(roomId).emit('incoming_call', callData);
+      // Deliver once to the partner's active sockets. Room + direct delivery
+      // duplicated every signaling event and could open multiple incoming calls.
       partnerSockets.forEach((sId) => {
         io.to(sId).emit('incoming_call', callData);
       });
@@ -442,7 +442,6 @@ const setupSocketHandlers = (io) => {
         answer: payload.answer,
       };
 
-      socket.to(roomId).emit('call_answered', answerData);
       const partnerSockets = onlineUsers.get(partnerId);
       if (partnerSockets) {
         partnerSockets.forEach((sId) => io.to(sId).emit('call_answered', answerData));
@@ -455,7 +454,6 @@ const setupSocketHandlers = (io) => {
         candidate: payload.candidate,
       };
 
-      socket.to(roomId).emit('ice_candidate', candidateData);
       const partnerSockets = onlineUsers.get(partnerId);
       if (partnerSockets) {
         partnerSockets.forEach((sId) => io.to(sId).emit('ice_candidate', candidateData));
@@ -469,7 +467,6 @@ const setupSocketHandlers = (io) => {
         reason: payload?.reason || 'declined',
       };
 
-      socket.to(roomId).emit('call_rejected', rejectData);
       const partnerSockets = onlineUsers.get(partnerId);
       if (partnerSockets) {
         partnerSockets.forEach((sId) => io.to(sId).emit('call_rejected', rejectData));
@@ -483,7 +480,6 @@ const setupSocketHandlers = (io) => {
         reason: payload?.reason || 'ended',
       };
 
-      socket.to(roomId).emit('call_ended', endData);
       const partnerSockets = onlineUsers.get(partnerId);
       if (partnerSockets) {
         partnerSockets.forEach((sId) => io.to(sId).emit('call_ended', endData));

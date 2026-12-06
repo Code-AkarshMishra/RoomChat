@@ -55,6 +55,7 @@ export default function CallModal({
   currentUser,
   socket,
   onClose,
+  theme,
 }) {
   const [callMode, setCallMode] = useState(callState?.mode || 'idle');
   const [localStream, setLocalStream] = useState(null);
@@ -75,6 +76,7 @@ export default function CallModal({
   const pendingCandidatesRef = useRef([]);
 
   const isVideo = callState?.callType === 'video';
+  const isDark = theme === 'dark';
   const partnerName = callState?.callerName || partner?.displayName || 'Partner';
   const partnerAvatar = callState?.callerAvatar || partner?.avatarUrl;
 
@@ -474,7 +476,9 @@ export default function CallModal({
   if (!callState) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#090717]/98 backdrop-blur-xl flex flex-col justify-between items-center text-white overflow-hidden animate-fade-in p-4 sm:p-6 select-none">
+    <div className={`fixed inset-0 z-50 backdrop-blur-xl flex flex-col justify-between items-center overflow-hidden animate-fade-in p-4 sm:p-6 select-none ${
+      isDark ? 'bg-[#090717]/98 text-white' : 'bg-slate-50/98 text-slate-900'
+    }`}>
       {/* Hidden audio element for remote stream */}
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
@@ -482,16 +486,18 @@ export default function CallModal({
       <div className="w-full flex items-center justify-between z-20 pt-2 sm:pt-4 max-w-lg">
         <div className="flex items-center gap-2">
           <div className="w-2.5 h-2.5 rounded-full bg-violet-400 animate-ping" />
-          <span className="text-xs font-semibold tracking-wider uppercase text-violet-300">
+          <span className={`text-xs font-semibold tracking-wider uppercase ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
             {isVideo ? 'WebRTC Video Call' : 'WebRTC Voice Call'}
           </span>
         </div>
         {callMode === 'connected' ? (
-          <span className="text-xs font-mono bg-violet-950/80 border border-violet-500/30 px-3 py-1 rounded-full text-violet-200 shadow-sm">
+          <span className={`text-xs font-mono border px-3 py-1 rounded-full shadow-sm ${
+            isDark ? 'bg-violet-950/80 border-violet-500/30 text-violet-200' : 'bg-white border-slate-200 text-slate-700'
+          }`}>
             {formatDuration(callDuration)}
           </span>
         ) : (
-          <span className="text-xs text-violet-400 font-medium animate-pulse">
+          <span className={`text-xs font-medium animate-pulse ${isDark ? 'text-violet-400' : 'text-violet-700'}`}>
             {statusText}
           </span>
         )}
@@ -512,12 +518,14 @@ export default function CallModal({
 
             {/* If remote has no video or camera turned off */}
             {(!remoteStream || remoteStream.getVideoTracks().length === 0) && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#130f30]/90">
+              <div className={`absolute inset-0 flex flex-col items-center justify-center ${
+                isDark ? 'bg-[#130f30]/90' : 'bg-white/90'
+              }`}>
                 <div className="w-24 h-24 rounded-full bg-violet-600/40 border border-violet-400/40 flex items-center justify-center text-3xl font-bold mb-3 shadow-lg">
                   {partnerName?.charAt(0) || 'P'}
                 </div>
-                <p className="text-sm text-violet-200 font-medium">{partnerName}</p>
-                <p className="text-xs text-violet-400/70 mt-1">Audio Connected</p>
+                <p className={`text-sm font-medium ${isDark ? 'text-violet-200' : 'text-slate-800'}`}>{partnerName}</p>
+                <p className={`text-xs mt-1 ${isDark ? 'text-violet-400/70' : 'text-slate-500'}`}>Audio Connected</p>
               </div>
             )}
 
@@ -551,11 +559,11 @@ export default function CallModal({
               </div>
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mb-2 text-white">
+            <h2 className={`text-2xl sm:text-3xl font-bold tracking-tight mb-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
               {partnerName}
             </h2>
 
-            <p className="text-sm font-medium text-violet-300">
+            <p className={`text-sm font-medium ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
               {statusText}
             </p>
           </div>
@@ -591,12 +599,14 @@ export default function CallModal({
           </div>
         ) : (
           /* ACTIVE OR OUTGOING CONTROLS */
-          <div className="flex items-center gap-3 sm:gap-4 bg-[#16123a]/90 border border-violet-500/30 rounded-3xl p-3 sm:p-4 backdrop-blur-xl shadow-2xl">
+          <div className={`flex items-center gap-3 sm:gap-4 border rounded-3xl p-3 sm:p-4 backdrop-blur-xl shadow-2xl ${
+            isDark ? 'bg-[#16123a]/90 border-violet-500/30' : 'bg-white/95 border-slate-200'
+          }`}>
             {/* Mute Mic */}
             <button
               onClick={toggleMute}
               className={`p-3.5 rounded-2xl transition-all ${
-                isMuted ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : 'bg-white/10 hover:bg-white/20 text-white'
+                isMuted ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
               title={isMuted ? 'Unmute Mic' : 'Mute Mic'}
             >
@@ -609,7 +619,7 @@ export default function CallModal({
                 <button
                   onClick={toggleVideo}
                   className={`p-3.5 rounded-2xl transition-all ${
-                    isVideoOff ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : 'bg-white/10 hover:bg-white/20 text-white'
+                    isVideoOff ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                   title={isVideoOff ? 'Turn Camera On' : 'Turn Camera Off'}
                 >
@@ -619,7 +629,9 @@ export default function CallModal({
                 {/* Flip Camera */}
                 <button
                   onClick={flipCamera}
-                  className="p-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white transition-all active:scale-90"
+                  className={`p-3.5 rounded-2xl transition-all active:scale-90 ${
+                    isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
                   title="Switch Camera"
                 >
                   <SwitchCamera className="w-5 h-5" />

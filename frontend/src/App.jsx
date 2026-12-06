@@ -8,7 +8,7 @@ export default function App() {
   const [appMode, setAppMode] = useState('cover'); // 'cover' | 'auth' | 'chat'
   const [sessionUser, setSessionUser] = useState(null);
   const [partnerUser, setPartnerUser] = useState(null);
-  const [theme, setTheme] = useState('dark'); // 'dark' | 'light'
+  const [theme, setTheme] = useState(() => localStorage.getItem('roomchat_theme') || 'dark'); // 'dark' | 'light'
 
   // Apply dark mode class to document
   useEffect(() => {
@@ -17,6 +17,9 @@ export default function App() {
     } else {
       document.documentElement.classList.remove('dark');
     }
+    document.documentElement.style.colorScheme = theme;
+    document.body.style.backgroundColor = theme === 'dark' ? '#0a081a' : '#f8fafc';
+    localStorage.setItem('roomchat_theme', theme);
   }, [theme]);
 
   const toggleTheme = () => {

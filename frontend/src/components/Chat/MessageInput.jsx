@@ -21,6 +21,7 @@ export default function MessageInput({
   onCancelReply,
   theme,
 }) {
+  const isDark = theme === 'dark';
   const [text, setText] = useState('');
   const [isBurnNote, setIsBurnNote] = useState(false);
   const [burnSeconds, setBurnSeconds] = useState(10);
@@ -188,16 +189,20 @@ export default function MessageInput({
   };
 
   return (
-    <div className="p-2 sm:p-3 bg-[#110e2d]/95 border-t border-violet-500/20 z-20 sticky bottom-0 backdrop-blur-md transition-colors select-none">
+    <div className={`p-2 sm:p-3 border-t z-20 sticky bottom-0 backdrop-blur-md transition-colors select-none ${
+      isDark ? 'bg-[#110e2d]/95 border-violet-500/20' : 'bg-white/95 border-slate-200'
+    }`}>
       {/* Replying Banner (WhatsApp style floating reply bar) */}
       {replyingTo && (
-        <div className="mb-2 p-2.5 rounded-2xl border border-violet-500/30 bg-[#19153b] flex items-center justify-between text-xs text-violet-100 shadow-md animate-slide-up">
+        <div className={`mb-2 p-2.5 rounded-2xl border flex items-center justify-between text-xs shadow-md animate-slide-up ${
+          isDark ? 'border-violet-500/30 bg-[#19153b] text-violet-100' : 'border-violet-200 bg-violet-50 text-slate-700'
+        }`}>
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-7 h-7 rounded-full bg-violet-600/40 text-violet-300 flex items-center justify-center flex-shrink-0">
               <CornerUpLeft className="w-3.5 h-3.5" />
             </div>
             <div className="truncate">
-              <span className="font-semibold text-violet-300 block text-[11px]">
+              <span className={`font-semibold block text-[11px] ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
                 Replying to {replyingTo.senderName}
               </span>
               <span className="opacity-80 text-xs truncate block">
@@ -207,7 +212,7 @@ export default function MessageInput({
           </div>
           <button 
             onClick={onCancelReply} 
-            className="p-1 rounded-full hover:bg-violet-800/40 text-violet-300 hover:text-white transition-colors"
+            className={`p-1 rounded-full transition-colors ${isDark ? 'hover:bg-violet-800/40 text-violet-300 hover:text-white' : 'hover:bg-violet-100 text-violet-600 hover:text-violet-800'}`}
           >
             <X className="w-4 h-4" />
           </button>
@@ -223,7 +228,9 @@ export default function MessageInput({
             <select
               value={burnSeconds}
               onChange={(e) => setBurnSeconds(Number(e.target.value))}
-              className="rounded-lg px-2 py-0.5 text-xs bg-[#19153b] text-amber-300 border border-amber-500/40 focus:outline-none"
+              className={`rounded-lg px-2 py-0.5 text-xs border border-amber-500/40 focus:outline-none ${
+                isDark ? 'bg-[#19153b] text-amber-300' : 'bg-white text-amber-700'
+              }`}
             >
               <option value={5}>5s</option>
               <option value={10}>10s</option>
@@ -278,7 +285,7 @@ export default function MessageInput({
             <button
               type="button"
               onClick={onOpenCamera}
-              className="p-2 sm:p-2.5 rounded-xl text-violet-300 hover:text-white hover:bg-violet-800/30 active:scale-95 transition-all"
+              className={`p-2 sm:p-2.5 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
               title="Camera"
             >
               <Camera className="w-5 h-5" />
@@ -288,7 +295,7 @@ export default function MessageInput({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="p-2 sm:p-2.5 rounded-xl text-violet-300 hover:text-white hover:bg-violet-800/30 active:scale-95 transition-all"
+              className={`p-2 sm:p-2.5 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
               title="Photos / Videos"
             >
               <ImageIcon className="w-5 h-5" />
@@ -301,7 +308,9 @@ export default function MessageInput({
               className={`p-2 sm:p-2.5 rounded-xl transition-all ${
                 isBurnNote
                   ? 'bg-amber-500/25 text-amber-400 border border-amber-500/50 shadow-sm'
-                  : 'text-violet-300 hover:text-amber-400 hover:bg-violet-800/30'
+                  : isDark
+                    ? 'text-violet-300 hover:text-amber-400 hover:bg-violet-800/30'
+                    : 'text-violet-600 hover:text-amber-600 hover:bg-violet-100'
               }`}
               title="Self-Destruct Burn Note"
             >
@@ -315,7 +324,11 @@ export default function MessageInput({
                 value={text}
                 onChange={handleTextChange}
                 placeholder="Type a message..."
-                className="w-full bg-[#181438] border border-violet-500/30 text-white placeholder-violet-300/40 rounded-2xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-violet-400 shadow-inner transition-colors"
+                className={`w-full border border-violet-500/30 rounded-2xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-violet-400 shadow-inner transition-colors ${
+                  isDark
+                    ? 'bg-[#181438] text-white placeholder-violet-300/40'
+                    : 'bg-slate-50 text-slate-900 placeholder-slate-400'
+                }`}
               />
             </form>
 
@@ -333,7 +346,7 @@ export default function MessageInput({
               <button
                 type="button"
                 onClick={startRecordingVoice}
-                className="p-2 sm:p-2.5 rounded-xl text-violet-300 hover:text-rose-400 hover:bg-violet-800/30 active:scale-95 transition-all"
+                className={`p-2 sm:p-2.5 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-rose-400 hover:bg-violet-800/30' : 'text-violet-600 hover:text-rose-500 hover:bg-violet-100'}`}
                 title="Record Voice Note"
               >
                 <Mic className="w-5 h-5" />

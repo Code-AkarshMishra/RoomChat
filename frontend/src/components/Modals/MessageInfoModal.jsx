@@ -1,8 +1,9 @@
 import React from 'react';
-import { X, Check, CheckCheck, Info, Clock } from 'lucide-react';
+import { X, Check, CheckCheck, Info } from 'lucide-react';
 
-export default function MessageInfoModal({ isOpen, message, onClose }) {
+export default function MessageInfoModal({ isOpen, message, onClose, theme }) {
   if (!isOpen || !message) return null;
+  const isDark = theme === 'dark';
 
   const formatDetailedDate = (dateStr) => {
     if (!dateStr) return null;
@@ -28,17 +29,23 @@ export default function MessageInfoModal({ isOpen, message, onClose }) {
   const readTime = formatDetailedDate(message.readAt);
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#090717]/80 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in">
-      <div className="w-full max-w-sm bg-[#130f2e] border border-violet-500/30 text-white rounded-3xl p-5 shadow-2xl relative">
+    <div className={`fixed inset-0 z-50 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in ${
+      isDark ? 'bg-[#090717]/80' : 'bg-slate-900/40'
+    }`}>
+      <div className={`w-full max-w-sm border rounded-3xl p-5 shadow-2xl relative ${
+        isDark ? 'bg-[#130f2e] border-violet-500/30 text-white' : 'bg-white border-slate-200 text-slate-900'
+      }`}>
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-violet-500/20">
+        <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-violet-500/20' : 'border-slate-200'}`}>
           <div className="flex items-center gap-2">
             <Info className="w-4 h-4 text-violet-400" />
-            <h3 className="text-sm font-semibold text-violet-100">Message Info</h3>
+            <h3 className={`text-sm font-semibold ${isDark ? 'text-violet-100' : 'text-slate-800'}`}>Message Info</h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-violet-800/40 text-violet-400 hover:text-white transition-colors"
+            className={`p-1.5 rounded-full transition-colors ${
+              isDark ? 'hover:bg-violet-800/40 text-violet-400 hover:text-white' : 'hover:bg-violet-100 text-slate-500 hover:text-violet-700'
+            }`}
           >
             <X className="w-4 h-4" />
           </button>
@@ -62,19 +69,21 @@ export default function MessageInfoModal({ isOpen, message, onClose }) {
         {/* Delivery Timeline / Status Details */}
         <div className="space-y-3.5 text-xs">
           {/* 1. Read / Seen Status */}
-          <div className="flex items-start gap-3 p-2.5 rounded-2xl bg-[#19153b]/80 border border-violet-500/20">
+          <div className={`flex items-start gap-3 p-2.5 rounded-2xl border ${
+            isDark ? 'bg-[#19153b]/80 border-violet-500/20' : 'bg-slate-50 border-slate-200'
+          }`}>
             <div className="mt-0.5">
               <CheckCheck className={`w-4 h-4 ${readTime ? 'text-cyan-400 font-bold' : 'text-slate-600'}`} />
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-violet-200">Read</span>
+                <span className={`font-semibold ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>Read</span>
                 <span className="text-[11px] text-cyan-300 font-mono">
                   {readTime ? readTime : '---'}
                 </span>
               </div>
               {!readTime && (
-                <span className="text-[10px] text-violet-400/60 block mt-0.5">
+                <span className={`text-[10px] block mt-0.5 ${isDark ? 'text-violet-400/60' : 'text-slate-500'}`}>
                   Not read yet
                 </span>
               )}
@@ -82,19 +91,21 @@ export default function MessageInfoModal({ isOpen, message, onClose }) {
           </div>
 
           {/* 2. Delivered Status */}
-          <div className="flex items-start gap-3 p-2.5 rounded-2xl bg-[#19153b]/80 border border-violet-500/20">
+          <div className={`flex items-start gap-3 p-2.5 rounded-2xl border ${
+            isDark ? 'bg-[#19153b]/80 border-violet-500/20' : 'bg-slate-50 border-slate-200'
+          }`}>
             <div className="mt-0.5">
               <CheckCheck className={`w-4 h-4 ${deliveredTime ? 'text-violet-300' : 'text-slate-600'}`} />
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-violet-200">Delivered</span>
-                <span className="text-[11px] text-violet-300 font-mono">
+                <span className={`font-semibold ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>Delivered</span>
+                <span className={`text-[11px] font-mono ${isDark ? 'text-violet-300' : 'text-slate-600'}`}>
                   {deliveredTime ? deliveredTime : '---'}
                 </span>
               </div>
               {!deliveredTime && (
-                <span className="text-[10px] text-violet-400/60 block mt-0.5">
+                <span className={`text-[10px] block mt-0.5 ${isDark ? 'text-violet-400/60' : 'text-slate-500'}`}>
                   Not delivered yet
                 </span>
               )}
@@ -102,14 +113,16 @@ export default function MessageInfoModal({ isOpen, message, onClose }) {
           </div>
 
           {/* 3. Sent Status */}
-          <div className="flex items-start gap-3 p-2.5 rounded-2xl bg-[#19153b]/80 border border-violet-500/20">
+          <div className={`flex items-start gap-3 p-2.5 rounded-2xl border ${
+            isDark ? 'bg-[#19153b]/80 border-violet-500/20' : 'bg-slate-50 border-slate-200'
+          }`}>
             <div className="mt-0.5">
               <Check className="w-4 h-4 text-violet-300" />
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-violet-200">Sent</span>
-                <span className="text-[11px] text-violet-300 font-mono">
+                <span className={`font-semibold ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>Sent</span>
+                <span className={`text-[11px] font-mono ${isDark ? 'text-violet-300' : 'text-slate-600'}`}>
                   {sentTime || 'Just now'}
                 </span>
               </div>
@@ -120,7 +133,9 @@ export default function MessageInfoModal({ isOpen, message, onClose }) {
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="w-full mt-4 py-2 bg-violet-600/30 hover:bg-violet-600/50 border border-violet-500/30 rounded-xl text-xs font-medium text-violet-200 transition-colors"
+          className={`w-full mt-4 py-2 border border-violet-500/30 rounded-xl text-xs font-medium transition-colors ${
+            isDark ? 'bg-violet-600/30 hover:bg-violet-600/50 text-violet-200' : 'bg-violet-50 hover:bg-violet-100 text-violet-700'
+          }`}
         >
           Close
         </button>

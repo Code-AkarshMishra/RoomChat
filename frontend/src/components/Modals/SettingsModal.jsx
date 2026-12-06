@@ -109,7 +109,7 @@ export default function SettingsModal({
           <X className="w-5 h-5" />
         </button>
 
-        <h2 className="text-lg font-bold tracking-tight mb-5 text-violet-100">
+        <h2 className={`text-lg font-bold tracking-tight mb-5 ${isDark ? 'text-violet-100' : 'text-slate-800'}`}>
           Room Settings
         </h2>
 

@@ -83,30 +83,39 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       setNotificationsEnabled(false);
       localStorage.setItem('roomchat_notifications', 'false');
       const token = getAuthToken();
-      if (token) unsubscribeFromPush(token).catch(() => {});
+      if (token) unsubscribeFromPush(token);
       return;
     }
 
     // Turn ON — request permission
-    const perm = Notification.permission !== 'granted'
-      ? await Notification.requestPermission()
-      : 'granted';
+    let perm;
+    try {
+      perm = Notification.permission !== 'granted'
+        ? await Notification.requestPermission()
+        : 'granted';
+    } catch (error) {
+      console.error('Could not request notification permission:', error);
+      alert('Could not request notification permission. Check your browser settings and try again.');
+      return;
+    }
 
     if (perm === 'granted') {
+      setNotificationsEnabled(true);
+      localStorage.setItem('roomchat_notifications', 'true');
+
       // Subscribe to web push (background notifications)
       const token = getAuthToken();
       if (token) {
         const ok = await subscribeToPush(token);
-        if (ok) {
-          setNotificationsEnabled(true);
-          localStorage.setItem('roomchat_notifications', 'true');
-          showMessageNotification({
-            title: 'RoomChat',
-            body: `Notifications enabled! You'll be alerted even when the tab is closed.`,
-            icon: partner?.avatarUrl || '/favicon.svg',
-          });
-        } else {
-          alert('Could not enable background push notifications. Check that this site uses HTTPS and the server has VAPID keys configured.');
+        showMessageNotification({
+          title: 'RoomChat',
+          body: ok
+            ? 'Notifications enabled, including background alerts.'
+            : 'Notifications enabled while RoomChat is open. Background alerts are unavailable.',
+          icon: partner?.avatarUrl || '/favicon.svg',
+        });
+        if (!ok) {
+          alert('RoomChat notifications are enabled while the app is open. For alerts when it is closed, configure HTTPS and backend VAPID keys.');
         }
       }
     } else {
@@ -403,7 +412,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const handleCloseCall = useCallback(() => setCallState(null), []);
 
   return (
-    <div className="fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden bg-[#0a081a] text-white select-none transition-colors">
+    <div className={`fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden select-none transition-colors ${
+      theme === 'dark' ? 'bg-[#0a081a] text-white' : 'bg-slate-50 text-slate-900'
+    }`}>
       {/* Fixed Top Header */}
       <ChatHeader
         partner={partner}
@@ -452,6 +463,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         currentUser={currentUser}
         socket={activeSocket || getSocket()}
         onClose={handleCloseCall}
+        theme={theme}
       />
 
       {/* Camera Modal */}
@@ -459,6 +471,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         isOpen={cameraOpen}
         onClose={() => setCameraOpen(false)}
         onSendCapturedMedia={handleSendMessage}
+        theme={theme}
       />
 
       {/* Settings Modal */}
@@ -484,6 +497,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         isOpen={Boolean(infoModalMessage)}
         message={infoModalMessage}
         onClose={() => setInfoModalMessage(null)}
+        theme={theme}
       />
     </div>
   );

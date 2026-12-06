@@ -43,6 +43,9 @@ export default function MessageBubble({
   const [isIncinerated, setIsIncinerated] = useState(message.isBurned || false);
 
   const isDark = theme === 'dark';
+  const actionButtonClass = isDark
+    ? 'bg-[#1e1948]/80 hover:bg-[#28225e] text-violet-300'
+    : 'bg-white hover:bg-violet-50 text-violet-600 border border-slate-200';
 
   // --- SWIPE TO REPLY HANDLERS (Mobile touch swipe) ---
   const handleTouchStart = (e) => {
@@ -166,7 +169,9 @@ export default function MessageBubble({
   if (message.isDeleted) {
     return (
       <div className={`flex flex-col mb-2 ${isOwn ? 'items-end' : 'items-start'}`}>
-        <div className="text-xs italic py-2 px-3.5 rounded-2xl border bg-[#151230]/60 text-violet-300/60 border-violet-500/20">
+        <div className={`text-xs italic py-2 px-3.5 rounded-2xl border ${
+          isDark ? 'bg-[#151230]/60 text-violet-300/60 border-violet-500/20' : 'bg-slate-100 text-slate-500 border-slate-200'
+        }`}>
           This message was deleted
         </div>
       </div>
@@ -198,14 +203,16 @@ export default function MessageBubble({
         <div className="relative">
           <button
             onClick={() => setShowReactPicker(!showReactPicker)}
-            className="p-1 rounded-full bg-[#1e1948]/80 hover:bg-[#28225e] text-violet-300 transition-colors"
+            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
             title="React"
           >
             <Smile className="w-3.5 h-3.5" />
           </button>
 
           {showReactPicker && (
-            <div className={`absolute bottom-full mb-1 ${isOwn ? 'right-0' : 'left-0'} flex items-center gap-1 p-1.5 rounded-full bg-[#17133b] border border-violet-500/30 shadow-xl z-30 animate-fade-in`}>
+            <div className={`absolute bottom-full mb-1 ${isOwn ? 'right-0' : 'left-0'} flex items-center gap-1 p-1.5 rounded-full border shadow-xl z-30 animate-fade-in ${
+              isDark ? 'bg-[#17133b] border-violet-500/30' : 'bg-white border-slate-200'
+            }`}>
               {REACTION_EMOJIS.map((emoji) => (
                 <button
                   key={emoji}
@@ -225,7 +232,7 @@ export default function MessageBubble({
         {/* Reply Trigger */}
         <button
           onClick={() => onReply(message)}
-          className="p-1 rounded-full bg-[#1e1948]/80 hover:bg-[#28225e] text-violet-300 transition-colors"
+          className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
           title="Reply"
         >
           <CornerUpLeft className="w-3.5 h-3.5" />
@@ -235,7 +242,7 @@ export default function MessageBubble({
         {isOwn && onOpenInfo && (
           <button
             onClick={() => onOpenInfo(message)}
-            className="p-1 rounded-full bg-[#1e1948]/80 hover:bg-[#28225e] text-violet-300 transition-colors"
+            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
             title="Message Info"
           >
             <Info className="w-3.5 h-3.5" />
@@ -246,7 +253,9 @@ export default function MessageBubble({
         {isOwn && (
           <button
             onClick={() => onDelete(message._id)}
-            className="p-1 rounded-full bg-[#1e1948]/80 hover:bg-rose-900/60 text-violet-300 hover:text-rose-400 transition-colors"
+            className={`p-1 rounded-full transition-colors ${
+              isDark ? 'bg-[#1e1948]/80 hover:bg-rose-900/60 text-violet-300 hover:text-rose-400' : 'bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-500 border border-slate-200'
+            }`}
             title="Delete message"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -263,7 +272,9 @@ export default function MessageBubble({
         className={`max-w-[85%] sm:max-w-[72%] rounded-2xl p-3 shadow-md transition-shadow relative ${
           isOwn
             ? 'bg-gradient-to-tr from-indigo-700 via-indigo-600 to-violet-600 text-white rounded-br-xs border border-violet-400/25 shadow-indigo-950/40'
-            : 'bg-[#181438]/95 text-slate-100 rounded-bl-xs border border-violet-500/25 shadow-violet-950/40 backdrop-blur-sm'
+            : isDark
+              ? 'bg-[#181438]/95 text-slate-100 rounded-bl-xs border border-violet-500/25 shadow-violet-950/40 backdrop-blur-sm'
+              : 'bg-white text-slate-800 rounded-bl-xs border border-slate-200 shadow-slate-300/50'
         }`}
       >
         {/* Quoted Reply Header */}
@@ -271,9 +282,11 @@ export default function MessageBubble({
           <div className={`mb-2 pl-2.5 py-1 text-xs border-l-2 rounded-r-lg ${
             isOwn
               ? 'border-violet-200 bg-black/25 text-violet-100'
-              : 'border-violet-500 bg-[#0e0c24]/80 text-violet-200'
+              : isDark
+                ? 'border-violet-500 bg-[#0e0c24]/80 text-violet-200'
+                : 'border-violet-500 bg-violet-50 text-slate-700'
           }`}>
-            <span className="font-semibold block text-[11px] text-violet-300">
+            <span className={`font-semibold block text-[11px] ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
               {message.replyTo.senderName || 'Reply'}
             </span>
             <span className="line-clamp-1 opacity-80 text-[11px]">
@@ -406,7 +419,7 @@ export default function MessageBubble({
 
             {/* Message Text */}
             {message.text && (
-              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words text-slate-50">
+              <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${isOwn || isDark ? 'text-slate-50' : 'text-slate-800'}`}>
                 {message.text}
               </p>
             )}
@@ -415,7 +428,9 @@ export default function MessageBubble({
 
         {/* Footer: Time & Status Ticks */}
         <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] opacity-80 select-none">
-          <span className="text-violet-200/90">{formatTime(message.createdAt)}</span>
+          <span className={isOwn || isDark ? 'text-violet-200/90' : 'text-slate-500'}>
+            {formatTime(message.createdAt)}
+          </span>
           {isOwn && (
             <button
               type="button"
@@ -443,7 +458,9 @@ export default function MessageBubble({
               <span
                 key={emoji}
                 onClick={() => onReact(message._id, emoji)}
-                className="text-[11px] px-1.5 py-0.5 rounded-full border border-violet-500/30 bg-[#16123a] text-slate-100 shadow-sm cursor-pointer select-none active:scale-95"
+                className={`text-[11px] px-1.5 py-0.5 rounded-full border shadow-sm cursor-pointer select-none active:scale-95 ${
+                  isDark ? 'border-violet-500/30 bg-[#16123a] text-slate-100' : 'border-slate-200 bg-white text-slate-700'
+                }`}
               >
                 {emoji} {count > 1 ? count : ''}
               </span>

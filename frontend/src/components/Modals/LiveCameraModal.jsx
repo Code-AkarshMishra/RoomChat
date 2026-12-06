@@ -2,12 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Camera, X, RefreshCw, Check, AlertCircle } from 'lucide-react';
 import { apiUploadMedia } from '../../services/api';
 
-export default function LiveCameraModal({ isOpen, onClose, onSendCapturedMedia }) {
+export default function LiveCameraModal({ isOpen, onClose, onSendCapturedMedia, theme }) {
   const [stream, setStream] = useState(null);
   const [capturedPhotoUrl, setCapturedPhotoUrl] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [facingMode, setFacingMode] = useState('user'); // 'user' or 'environment'
   const [cameraError, setCameraError] = useState('');
+  const isDark = theme === 'dark';
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -99,17 +100,21 @@ export default function LiveCameraModal({ isOpen, onClose, onSendCapturedMedia }
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl relative flex flex-col">
+    <div className={`fixed inset-0 z-50 backdrop-blur-md flex items-center justify-center p-4 ${
+      isDark ? 'bg-black/90' : 'bg-slate-900/50'
+    }`}>
+      <div className={`w-full max-w-md border rounded-3xl overflow-hidden shadow-2xl relative flex flex-col ${
+        isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+      }`}>
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div className={`px-4 py-3 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className="flex items-center gap-2">
             <Camera className="w-4 h-4 text-indigo-400" />
-            <h3 className="text-sm font-semibold text-white">Live Snap Camera</h3>
+            <h3 className={`text-sm font-semibold ${isDark ? 'text-white' : 'text-slate-800'}`}>Live Snap Camera</h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-slate-400 hover:text-white hover:bg-slate-800"
+            className={`p-1 rounded-full ${isDark ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
           >
             <X className="w-5 h-5" />
           </button>
@@ -142,14 +147,18 @@ export default function LiveCameraModal({ isOpen, onClose, onSendCapturedMedia }
         </div>
 
         {/* Controls Footer */}
-        <div className="p-4 bg-slate-950 flex items-center justify-around border-t border-slate-800">
+        <div className={`p-4 flex items-center justify-around border-t ${
+          isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'
+        }`}>
           {capturedPhotoUrl ? (
             <>
               <button
                 type="button"
                 onClick={retakePhoto}
                 disabled={isUploading}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl flex items-center gap-1.5 transition-colors"
+                className={`px-4 py-2 text-xs font-medium rounded-xl flex items-center gap-1.5 transition-colors ${
+                  isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-200' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+                }`}
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Retake
               </button>
@@ -174,7 +183,9 @@ export default function LiveCameraModal({ isOpen, onClose, onSendCapturedMedia }
               <button
                 type="button"
                 onClick={() => setFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'))}
-                className="p-3 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-2xl border border-slate-800 transition-colors"
+                className={`p-3 rounded-2xl border transition-colors ${
+                  isDark ? 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800' : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-200'
+                }`}
                 title="Switch Camera (Front/Back)"
               >
                 <RefreshCw className="w-5 h-5" />

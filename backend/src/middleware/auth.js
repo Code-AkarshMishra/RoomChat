@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'ultra_secure_ninja_secret_key_change_me_in_prod_9876543210';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 /**
  * Middleware to verify full authenticated session token

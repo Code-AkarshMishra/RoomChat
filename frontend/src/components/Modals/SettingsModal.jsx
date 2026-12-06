@@ -29,6 +29,8 @@ export default function SettingsModal({
   theme,
   onToggleTheme,
   onPanicExit,
+  notificationPreviewEnabled,
+  onToggleNotificationPreview,
 }) {
   const [displayName, setDisplayName] = useState(currentUser?.displayName || '');
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatarUrl || '');
@@ -213,6 +215,31 @@ export default function SettingsModal({
               className={`p-2 rounded-xl border flex items-center gap-2 text-xs ${isDark ? 'bg-[#19153b] border-violet-500/30 text-violet-200 hover:bg-[#231d52]' : 'bg-slate-100 border-slate-200 text-slate-700'}`}
             >
               {isDark ? <><Sun className="w-3.5 h-3.5 text-amber-300" /> Light Mode</> : <><Moon className="w-3.5 h-3.5" /> Dark Mode</>}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <span className={`text-xs font-medium ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>
+                Show message previews in notifications
+              </span>
+              <p className={`text-[10px] mt-0.5 ${isDark ? 'text-violet-400/70' : 'text-slate-500'}`}>
+                Off by default for lock-screen privacy.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notificationPreviewEnabled}
+              onClick={onToggleNotificationPreview}
+              className={`w-11 h-6 rounded-full p-1 transition-colors ${
+                notificationPreviewEnabled ? 'bg-violet-600' : isDark ? 'bg-slate-700' : 'bg-slate-300'
+              }`}
+              aria-label="Show message previews in notifications"
+            >
+              <span className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                notificationPreviewEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`} />
             </button>
           </div>
 

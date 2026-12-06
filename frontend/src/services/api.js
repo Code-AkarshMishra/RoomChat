@@ -68,8 +68,10 @@ export const apiUpdateProfile = async (profileData) => {
 };
 
 // 4. Fetch Messages
-export const apiGetMessages = async (limit = 100) => {
-  return request(`/api/chat/messages?limit=${limit}`);
+export const apiGetMessages = async (limit = 100, search = '') => {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (search.trim()) params.set('search', search.trim());
+  return request(`/api/chat/messages?${params.toString()}`);
 };
 
 // 5. Clear Entire Chat History
@@ -86,12 +88,27 @@ export const apiDeleteMessage = async (messageId) => {
   });
 };
 
+export const apiEditMessage = async (messageId, text) => {
+  return request(`/api/chat/messages/${messageId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ text }),
+  });
+};
+
 // 7. React to Message
 export const apiReactMessage = async (messageId, emoji) => {
   return request(`/api/chat/messages/${messageId}/react`, {
     method: 'POST',
     body: JSON.stringify({ emoji }),
   });
+};
+
+export const apiToggleStarMessage = async (messageId) => {
+  return request(`/api/chat/messages/${messageId}/star`, { method: 'POST' });
+};
+
+export const apiTogglePinnedMessage = async (messageId) => {
+  return request(`/api/chat/messages/${messageId}/pin`, { method: 'POST' });
 };
 
 // 8. Upload Media File (Camera, Gallery, Audio)
@@ -129,5 +146,12 @@ export const apiUpdateVibe = async (emoji, text) => {
   return request('/api/chat/vibe', {
     method: 'POST',
     body: JSON.stringify({ emoji, text }),
+  });
+};
+
+export const apiUpdateNotificationPreferences = async (preferences) => {
+  return request('/api/chat/notification-preferences', {
+    method: 'PUT',
+    body: JSON.stringify(preferences),
   });
 };

@@ -6,10 +6,14 @@ const {
   getMessages,
   clearChatHistory,
   deleteMessage,
+  editMessage,
   reactMessage,
+  toggleStarMessage,
+  togglePinnedMessage,
   uploadMedia,
   burnNoteAction,
   updateVibe,
+  updateNotificationPreferences,
 } = require('../controllers/chatController');
 const { saveSubscription, removeSubscription, getVapidPublicKey } = require('../utils/webPush');
 
@@ -18,10 +22,14 @@ router.use(requireAuth);
 router.get('/messages', getMessages);
 router.delete('/messages', clearChatHistory);
 router.delete('/messages/:messageId', deleteMessage);
+router.put('/messages/:messageId', editMessage);
 router.post('/messages/:messageId/react', reactMessage);
+router.post('/messages/:messageId/star', toggleStarMessage);
+router.post('/messages/:messageId/pin', togglePinnedMessage);
 router.post('/upload', upload.single('media'), uploadMedia);
 router.post('/burn-note', burnNoteAction);
 router.post('/vibe', updateVibe);
+router.put('/notification-preferences', updateNotificationPreferences);
 
 // Web Push: get VAPID public key
 router.get('/push-key', (req, res) => {

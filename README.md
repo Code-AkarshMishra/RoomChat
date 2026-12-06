@@ -1,6 +1,6 @@
-# 🥷 RoomChat: Ultra-Secure, Stealth 1-on-1 Real-Time Chat
+# RoomChat: Private 1-on-1 Real-Time Chat
 
-A production-ready, highly secure, stealth-protected 1-on-1 real-time web application architected exclusively for two people. Engineered with deceptive cover UI ("Ninja Mode"), multi-layer dual-identity authentication, strict zero-cache/zero-storage policies, sub-second Socket.io messaging, and rich media sharing via Cloudinary.
+A stealth-protected 1-on-1 real-time web application architected for two people. It uses HTTPS/WSS to protect traffic in transit when deployed behind HTTPS; it does not currently provide end-to-end encryption. Credentials and session tokens are memory-only; non-sensitive preferences are stored in browser local storage.
 
 ---
 
@@ -27,7 +27,7 @@ A production-ready, highly secure, stealth-protected 1-on-1 real-time web applic
 
 ---
 
-### ⚡ 3. Real-Time Chat & Performance (<0.1s Latency)
+### ⚡ 3. Real-Time Chat & Reconnection
 - **Engine:** Node.js, Express, and Socket.io with binary WebSocket fallback.
 - **Real-Time Latency Meter:** Live ping ticker monitoring sub-second latency (`⚡ <0.1s`).
 - **Automatic Reconnection:** Seamlessly handles network drops and reconnects automatically.
@@ -36,6 +36,9 @@ A production-ready, highly secure, stealth-protected 1-on-1 real-time web applic
   - Double tick (`✓✓` gray) = Delivered to partner's device
   - Double cyan tick (`✓✓` cyan) = Read by partner
 - **Live Typing Indicator:** Instant visual feedback when the other person is typing.
+- **History tools:** Date separators, message search, starred/pinned messages, replies that jump to their original message, and copy/select support.
+- **Delivery recovery:** Failed messages show a retry action; text messages can be edited for 15 minutes or deleted for everyone.
+- **Unread navigation:** New-message indicator avoids pulling readers away from older messages.
 
 ---
 
@@ -134,7 +137,7 @@ RoomChat/
 cd backend
 cp .env.example .env
 ```
-Default pre-configured test partner accounts in `.env`:
+Development-only sample partner accounts (never use these in production):
 | Partner | User ID | Password | Secret 4-digit PIN |
 |---|---|---|---|
 | **Partner 1** | `alex` | `SecretPass@123` | `1337` |
@@ -145,7 +148,7 @@ Start backend server:
 npm run dev
 # Server will run on http://localhost:5000
 ```
-> *Note: If `MONGO_URI` is not yet configured, the backend automatically initializes an in-memory test store so you can test immediately without any setup delay!*
+> *Note: Without `MONGO_URI`, local development uses an in-memory test store. Production requires MongoDB and fails to start if it is unavailable.*
 
 ### 3. Configure Frontend
 Open a second terminal window:
@@ -160,14 +163,15 @@ npm run dev
 2. **Activate Secret Entry:** Click the **"FocusFlow"** title 3 times rapidly (or double-click the green bottom-right "Offline-Ready" dot).
 3. **Phase 1:** Enter User ID `alex` and Password `SecretPass@123`.
 4. **Phase 2:** Enter the 4-digit PIN `1337` on the tactile PIN pad.
-5. You are now inside the ultra-secure chat room!
+5. You are now inside the private chat room!
 6. Open an Incognito window or another browser at `http://localhost:5173`, perform the secret gesture, and sign in as `sam` with password `SecretPass@456` and PIN `7331`.
-7. You now have a live, synchronized, sub-second encrypted channel between Alex and Sam!
+7. You now have a live, synchronized chat channel between Alex and Sam. Production deployment should use HTTPS/WSS to protect traffic in transit.
 8. Press `[Esc]` twice or click **`Stealth Exit`** to instantly wipe all credentials and return to the To-Do list.
 
 ### 5. Live Calls and Web Push
 - Calls use WebRTC for audio/video media and Socket.IO only for call signaling. Camera/microphone access requires HTTPS in production (localhost is allowed for development).
-- The app gathers ICE candidates into the offer/answer before sending it, avoiding early candidates being lost before the incoming-call UI mounts.
+- Calls send offer/answer immediately and trickle ICE candidates as they are gathered, avoiding the previous wait for ICE gathering to finish.
+- Call audio uses the device's selected speaker/headset route; browsers that support `setSinkId` also expose an output selector. Some mobile browsers only permit routing through the operating system.
 - STUN can establish direct calls when both networks allow it. For restrictive NATs or carrier networks, configure a TURN relay. A self-hosted coturn server is free software but needs a reachable server; alternatively use a TURN provider. Set `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` in the frontend environment and rebuild. TURN credentials are shipped to browsers, so use short-lived credentials where supported.
 - Web Push needs HTTPS, browser notification permission, and backend `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`. Generate them with `npx web-push generate-vapid-keys`. Push subscriptions are stored in MongoDB when configured; memory-only local mode loses them when the backend restarts.
 - Message ticks show server accepted (single), recipient connected/delivered (double), and read (blue double). Delivery requires the recipient's app socket to reconnect; push alerts require the recipient to have enabled push first.
@@ -184,11 +188,13 @@ npm run dev
 5. Add Environment Variables in your dashboard:
    - `PORT`: `5000` (or cloud default)
    - `CLIENT_URL`: `https://your-frontend.vercel.app`
-   - `JWT_SECRET`: A long random 32+ character string
+   - `JWT_SECRET`: A unique, random secret of at least 32 characters (never use a sample/default)
    - `MONGO_URI`: Your MongoDB Atlas connection string
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
    - `PARTNER_ONE_USER_ID`, `PARTNER_ONE_PASS`, `PARTNER_ONE_PIN`, `PARTNER_ONE_NAME`
    - `PARTNER_TWO_USER_ID`, `PARTNER_TWO_PASS`, `PARTNER_TWO_PIN`, `PARTNER_TWO_NAME`
+   - Production also requires both partner IDs, passwords, and PINs. Use unique credentials, replace any credentials that may have been used on a live deployment, and keep all secrets in the Render dashboard—not in Git.
+   - `CLIENT_URL` must contain the exact HTTPS Vercel origin (comma-separated only if you intentionally support multiple origins). The backend refuses to start in production if required credentials or MongoDB configuration are missing.
 
 ### B. Setup 24/7 Anti-Sleep Keep-Alive (UptimeRobot)
 Free-tier hosting instances (like Render) sleep after 15 minutes of inactivity. To keep your private gateway warm 24/7 with zero cold starts:
@@ -205,6 +211,6 @@ Free-tier hosting instances (like Render) sleep after 15 minutes of inactivity. 
 2. Set Root Directory to `frontend`.
 3. Framework Preset: `Vite`.
 4. Environment Variable:
-   - `VITE_API_URL`: `https://your-backend.onrender.com`
+   - `VITE_API_URL`: The existing Render backend origin, e.g. `https://your-backend.onrender.com` (no trailing slash)
 5. Deploy!
 

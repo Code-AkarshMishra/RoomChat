@@ -11,8 +11,12 @@ import {
   apiGetMessages, 
   apiBurnNoteAction, 
   apiDeleteMessage,
+  apiEditMessage,
   apiReactMessage,
+  apiToggleStarMessage,
+  apiTogglePinnedMessage,
   getAuthToken,
+  apiUpdateNotificationPreferences,
 } from '../../services/api';
 import { initSocket, getSocket, disconnectSocket } from '../../services/socket';
 import { showMessageNotification, subscribeToPush, unsubscribeFromPush } from '../../utils/pushNotifications';
@@ -23,8 +27,11 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const [isPartnerOnline, setIsPartnerOnline] = useState(false);
   const [isPartnerPresenceKnown, setIsPartnerPresenceKnown] = useState(false);
   const [isPartnerTyping, setIsPartnerTyping] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const [lastSyncAt, setLastSyncAt] = useState(null);
 
   const [messages, setMessages] = useState([]);
+  const [searchResults, setSearchResults] = useState(null);
   const [replyingTo, setReplyingTo] = useState(null);
 
   // Multi-theme wallpaper
@@ -35,6 +42,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   // Browser Notifications toggle
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
     return localStorage.getItem('roomchat_notifications') === 'true';
+  });
+  const [notificationPreviewEnabled, setNotificationPreviewEnabled] = useState(() => {
+    return localStorage.getItem('roomchat_notification_preview') === 'true';
   });
 
   // WebRTC Call state
@@ -69,6 +79,20 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const handleSelectWallpaper = (wpId) => {
     setActiveWallpaper(wpId);
     localStorage.setItem('roomchat_wallpaper', wpId);
+  };
+
+  const handleToggleNotificationPreview = async () => {
+    const nextValue = !notificationPreviewEnabled;
+    setNotificationPreviewEnabled(nextValue);
+    localStorage.setItem('roomchat_notification_preview', String(nextValue));
+    try {
+      await apiUpdateNotificationPreferences({ showMessagePreview: nextValue });
+    } catch (error) {
+      console.error('Could not save notification preview preference:', error);
+      setNotificationPreviewEnabled(!nextValue);
+      localStorage.setItem('roomchat_notification_preview', String(!nextValue));
+      alert('Could not save notification preview preference. Please try again.');
+    }
   };
 
   // Toggle browser push notifications (tab + background via Service Worker)
@@ -145,6 +169,20 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     const socket = initSocket();
     if (!socket) return;
     setActiveSocket(socket);
+    setConnectionStatus(socket.connected ? 'connected' : 'connecting');
+
+    const handleSocketConnect = () => {
+      setConnectionStatus('connected');
+      setLastSyncAt(new Date());
+    };
+    const handleSocketDisconnect = () => setConnectionStatus('disconnected');
+    const handleSocketError = (error) => {
+      console.error('Chat connection error:', error);
+      setConnectionStatus('error');
+    };
+    socket.on('connect', handleSocketConnect);
+    socket.on('disconnect', handleSocketDisconnect);
+    socket.on('connect_error', handleSocketError);
 
     // Presence & Last Seen updates
     socket.on('presence_status', (data) => {
@@ -169,6 +207,10 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
 
     // Incoming new message
     socket.on('receive_message', (newMsg) => {
+      setLastSyncAt(new Date());
+      const receivedMessage = newMsg.sender?.toLowerCase() === currentUserRef.current?.userId?.toLowerCase()
+        ? { ...newMsg, sendState: 'sent' }
+        : newMsg;
       setMessages((prev) => {
         if (newMsg.clientTempId) {
           const matchIndex = prev.findIndex(
@@ -176,12 +218,12 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
           );
           if (matchIndex !== -1) {
             const next = [...prev];
-            next[matchIndex] = newMsg;
+            next[matchIndex] = receivedMessage;
             return next;
           }
         }
         if (prev.some((m) => m._id === newMsg._id)) return prev;
-        return [...prev, newMsg];
+        return [...prev, receivedMessage];
       });
 
       // If message is received from partner (I am the receiver)
@@ -191,7 +233,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
 
         // Trigger browser notification if enabled
         if (localStorage.getItem('roomchat_notifications') === 'true') {
-          const previewText = newMsg.text || (newMsg.type === 'image' ? '📷 Photo' : newMsg.type === 'audio' ? '🎵 Voice note' : 'New message');
+          const previewText = localStorage.getItem('roomchat_notification_preview') === 'true'
+            ? newMsg.text || (newMsg.type === 'image' ? '📷 Photo' : newMsg.type === 'audio' ? '🎵 Voice note' : 'New message')
+            : 'New message';
           showMessageNotification({
             title: partnerRef.current?.displayName || 'Partner',
             body: previewText,
@@ -223,6 +267,14 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
             : m
         )
       );
+    });
+
+    socket.on('message_edited', ({ messageId, text, editedAt }) => {
+      const update = (items) => items.map((message) =>
+        message._id === messageId ? { ...message, text, editedAt } : message
+      );
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
     });
 
     // Entire Chat Cleared
@@ -293,6 +345,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     });
 
     return () => {
+      socket.off('connect', handleSocketConnect);
+      socket.off('disconnect', handleSocketDisconnect);
+      socket.off('connect_error', handleSocketError);
       disconnectSocket();
     };
   }, []); // ← EMPTY deps: socket connects ONCE, uses refs for fresh data
@@ -317,17 +372,72 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       burnAfterSeconds: messagePayload.burnAfterSeconds || 10,
       createdAt: new Date().toISOString(),
       isOptimistic: true,
+      sendState: 'sending',
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
 
     const socket = getSocket();
-    if (socket) {
-      socket.emit('send_message', {
-        ...messagePayload,
-        clientTempId: tempId,
-      });
+    if (!socket?.connected) {
+      setMessages((prev) => prev.map((message) =>
+        message.clientTempId === tempId ? { ...message, sendState: 'failed' } : message
+      ));
+      return;
     }
+
+    socket.timeout(10000).emit('send_message', {
+      ...messagePayload,
+      clientTempId: tempId,
+    }, (error, response) => {
+      if (error || !response?.success) {
+        console.error('Message send was not acknowledged:', error || response);
+        setMessages((prev) => prev.map((message) =>
+          message.clientTempId === tempId ? { ...message, sendState: 'failed' } : message
+        ));
+        return;
+      }
+      setMessages((prev) => prev.map((message) =>
+        message.clientTempId === tempId
+          ? { ...response.message, clientTempId: tempId, sendState: 'sent', isOptimistic: false }
+          : message
+      ));
+    });
+  };
+
+  const handleRetryMessage = (message) => {
+    const socket = getSocket();
+    if (!socket?.connected) {
+      alert('Still offline. Reconnect before retrying this message.');
+      return;
+    }
+
+    setMessages((prev) => prev.map((item) =>
+      item.clientTempId === message.clientTempId ? { ...item, sendState: 'sending' } : item
+    ));
+    socket.timeout(10000).emit('send_message', {
+      type: message.type,
+      text: message.text,
+      mediaUrl: message.mediaUrl,
+      mediaPublicId: message.mediaPublicId,
+      mediaDuration: message.mediaDuration,
+      replyTo: message.replyTo,
+      isBurnNote: message.isBurnNote,
+      burnAfterSeconds: message.burnAfterSeconds,
+      clientTempId: message.clientTempId,
+    }, (error, response) => {
+      if (error || !response?.success) {
+        console.error('Message retry was not acknowledged:', error || response);
+        setMessages((prev) => prev.map((item) =>
+          item.clientTempId === message.clientTempId ? { ...item, sendState: 'failed' } : item
+        ));
+        return;
+      }
+      setMessages((prev) => prev.map((item) =>
+        item.clientTempId === message.clientTempId
+          ? { ...response.message, clientTempId: message.clientTempId, sendState: 'sent', isOptimistic: false }
+          : item
+      ));
+    });
   };
 
   const handleReplyMessage = (message) => {
@@ -344,21 +454,37 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const handleDeleteMessage = async (messageId) => {
     if (!window.confirm('Delete this message for everyone?')) return;
 
-    setMessages((prev) =>
-      prev.map((m) =>
-        m._id === messageId
-          ? { ...m, isDeleted: true, text: 'This message was deleted', mediaUrl: null }
-          : m
-      )
-    );
-
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('delete_message', { messageId });
-    }
     try {
       await apiDeleteMessage(messageId);
-    } catch {}
+      setMessages((prev) =>
+        prev.map((m) =>
+          m._id === messageId
+            ? { ...m, isDeleted: true, text: 'This message was deleted', mediaUrl: null }
+            : m
+        )
+      );
+      getSocket()?.emit('delete_message', { messageId });
+    } catch (error) {
+      console.error('Could not delete message:', error);
+      alert(error.message || 'Could not delete message.');
+    }
+  };
+
+  const handleEditMessage = async (messageId, text) => {
+    try {
+      const result = await apiEditMessage(messageId, text);
+      const update = (items) => items.map((message) =>
+        message._id === messageId ? { ...message, text, editedAt: result.message.editedAt } : message
+      );
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
+      getSocket()?.emit('broadcast_message_edited', { messageId });
+      return true;
+    } catch (error) {
+      console.error('Could not edit message:', error);
+      alert(error.message || 'Could not edit message.');
+      return false;
+    }
   };
 
   const handleReactMessage = async (messageId, emoji) => {
@@ -371,10 +497,108 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     } catch {}
   };
 
+  const handleToggleStarMessage = async (messageId) => {
+    try {
+      const result = await apiToggleStarMessage(messageId);
+      const update = (items) => items.map((message) =>
+        message._id === messageId
+          ? {
+              ...message,
+              starredBy: result.isStarred
+                ? [...new Set([...(message.starredBy || []), currentUser.userId])]
+                : (message.starredBy || []).filter((id) => id !== currentUser.userId),
+            }
+          : message
+      );
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
+    } catch (error) {
+      console.error('Could not update starred message:', error);
+      alert('Could not update starred message. Please try again.');
+    }
+  };
+
+  const handleTogglePinnedMessage = async (messageId) => {
+    try {
+      const result = await apiTogglePinnedMessage(messageId);
+      const update = (items) => items.map((message) => ({
+        ...message,
+        isPinned: message._id === messageId && result.isPinned,
+      }));
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
+    } catch (error) {
+      console.error('Could not update pinned message:', error);
+      alert('Could not update pinned message. Please try again.');
+    }
+  };
+
   const handleBurnNoteView = async (messageId) => {
     try {
       await apiBurnNoteAction(messageId, 'view');
     } catch {}
+  };
+
+  const handleCopyMessage = async (message) => {
+    const textToCopy = message.text || message.mediaUrl;
+    if (!textToCopy) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const temporaryInput = document.createElement('textarea');
+        temporaryInput.value = textToCopy;
+        temporaryInput.setAttribute('readonly', '');
+        temporaryInput.style.position = 'fixed';
+        temporaryInput.style.opacity = '0';
+        document.body.appendChild(temporaryInput);
+        temporaryInput.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(temporaryInput);
+        if (!copied) throw new Error('Clipboard copy was rejected by the browser.');
+      }
+    } catch (error) {
+      console.error('Could not copy message:', error);
+      alert('Could not copy this message. Check browser clipboard permissions.');
+    }
+  };
+
+  const handleJumpToMessage = async (messageId) => {
+    try {
+      const history = await apiGetMessages(1000);
+      if (history.success) {
+        setSearchResults(null);
+        setMessages(history.messages || []);
+        window.setTimeout(() => {
+          const target = document.getElementById(`message-${messageId}`);
+          if (!target) {
+            alert('This message is older than the available history window.');
+            return;
+          }
+          target.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+        }, 100);
+      }
+    } catch (error) {
+      console.error('Could not load message history for reply navigation:', error);
+      alert('Could not load older messages. Please check your connection and try again.');
+    }
+  };
+
+  const handleSearchMessages = async (query) => {
+    if (!query.trim()) {
+      setSearchResults(null);
+      return;
+    }
+    try {
+      const result = await apiGetMessages(1000, query);
+      setSearchResults(result.messages || []);
+    } catch (error) {
+      console.error('Could not search chat history:', error);
+      alert('Could not search chat history. Please check your connection and try again.');
+    }
   };
 
   const handleProfileUpdated = (updatedUser) => {
@@ -412,7 +636,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const handleCloseCall = useCallback(() => setCallState(null), []);
 
   return (
-    <div className={`fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden select-none transition-colors ${
+    <div className={`fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden transition-colors ${
       theme === 'dark' ? 'bg-[#0a081a] text-white' : 'bg-slate-50 text-slate-900'
     }`}>
       {/* Fixed Top Header */}
@@ -426,12 +650,29 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         onSelectWallpaper={handleSelectWallpaper}
         onPanicExit={onPanicExit}
         onOpenSettings={() => setSettingsOpen(true)}
+        onSearchMessages={handleSearchMessages}
         theme={theme}
       />
+
+      {connectionStatus !== 'connected' && (
+        <div
+          role="status"
+          className={`px-3 py-1 text-center text-xs ${
+            connectionStatus === 'error'
+              ? 'bg-rose-600 text-white'
+              : 'bg-amber-500 text-slate-950'
+          }`}
+        >
+          {connectionStatus === 'error' ? 'Connection problem. Retrying…' : 'Reconnecting…'}
+          {lastSyncAt && ` Last synced ${lastSyncAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}
+        </div>
+      )}
 
       {/* Scrollable Message List with Multi-Theme Wallpaper */}
       <MessageList
         messages={messages}
+        searchResults={searchResults}
+        pinnedMessage={messages.find((message) => message.isPinned)}
         currentUser={currentUser}
         partner={partner}
         isPartnerTyping={isPartnerTyping}
@@ -439,10 +680,16 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         theme={theme}
         onReply={handleReplyMessage}
         onDelete={handleDeleteMessage}
+        onEdit={handleEditMessage}
         onReact={handleReactMessage}
         onBurnNoteView={handleBurnNoteView}
         onImageClick={(url) => setLightboxImageUrl(url)}
         onOpenInfo={(msg) => setInfoModalMessage(msg)}
+        onCopy={handleCopyMessage}
+        onJumpToMessage={handleJumpToMessage}
+        onRetry={handleRetryMessage}
+        onToggleStar={handleToggleStarMessage}
+        onTogglePin={handleTogglePinnedMessage}
       />
 
       {/* Fixed Bottom Message Input Toolbar */}
@@ -484,6 +731,8 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         theme={theme}
         onToggleTheme={onToggleTheme}
         onPanicExit={onPanicExit}
+        notificationPreviewEnabled={notificationPreviewEnabled}
+        onToggleNotificationPreview={handleToggleNotificationPreview}
       />
 
       {/* Image Lightbox */}

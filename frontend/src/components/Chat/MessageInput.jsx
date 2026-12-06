@@ -189,7 +189,7 @@ export default function MessageInput({
   };
 
   return (
-    <div className={`p-2 sm:p-3 border-t z-20 sticky bottom-0 backdrop-blur-md transition-colors select-none ${
+    <div style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }} className={`p-2 sm:p-3 border-t z-20 sticky bottom-0 backdrop-blur-md transition-colors select-none ${
       isDark ? 'bg-[#110e2d]/95 border-violet-500/20' : 'bg-white/95 border-slate-200'
     }`}>
       {/* Replying Banner (WhatsApp style floating reply bar) */}

@@ -12,6 +12,10 @@ const messageSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    clientTempId: {
+      type: String,
+      index: true,
+    },
     type: {
       type: String,
       enum: ['text', 'image', 'video', 'audio', 'burn_note'],
@@ -46,9 +50,21 @@ const messageSchema = new mongoose.Schema(
         emoji: { type: String, required: true },
       },
     ],
+    starredBy: {
+      type: [String],
+      default: [],
+    },
+    isPinned: {
+      type: Boolean,
+      default: false,
+    },
     isDeleted: {
       type: Boolean,
       default: false,
+    },
+    editedAt: {
+      type: Date,
+      default: null,
     },
     status: {
       type: String,

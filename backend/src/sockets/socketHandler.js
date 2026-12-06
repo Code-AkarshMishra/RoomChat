@@ -146,6 +146,29 @@ const setupSocketHandlers = (io) => {
           clientTempId,
         } = messageData;
 
+        if (typeof clientTempId === 'string') {
+          let previousMessage = null;
+          if (mongoose.connection.readyState === 1) {
+            try {
+              previousMessage = await Message.findOne({ sender: userId, clientTempId }).lean();
+            } catch (lookupError) {
+              console.error('Could not check duplicate message retry:', lookupError);
+            }
+          }
+          if (!previousMessage) {
+            previousMessage = memoryStore.messages.find(
+              (message) => message.sender === userId && message.clientTempId === clientTempId
+            );
+          }
+          if (previousMessage) {
+            io.to(roomId).emit('receive_message', previousMessage);
+            if (typeof ackCallback === 'function') {
+              ackCallback({ success: true, message: previousMessage });
+            }
+            return;
+          }
+        }
+
         // Dynamic online check at the moment message is sent
         const partnerIsOnlineNow = onlineUsers.has(partnerId) && onlineUsers.get(partnerId).size > 0;
         const msgTime = new Date();
@@ -153,6 +176,7 @@ const setupSocketHandlers = (io) => {
         const newMsgPayload = {
           sender: userId,
           receiver: partnerId,
+          clientTempId: typeof clientTempId === 'string' ? clientTempId : undefined,
           type: type || 'text',
           text: text || '',
           mediaUrl: mediaUrl || null,
@@ -199,9 +223,26 @@ const setupSocketHandlers = (io) => {
 
         // 🔔 Web Push: If partner is offline, send a push notification so they know even with tab closed
         if (!partnerIsOnlineNow) {
-          const previewText = newMsgPayload.text
-            ? (newMsgPayload.text.length > 60 ? newMsgPayload.text.slice(0, 57) + '...' : newMsgPayload.text)
-            : (newMsgPayload.type === 'image' ? '📷 Sent a photo' : newMsgPayload.type === 'audio' ? '🎵 Sent a voice note' : '💬 New message');
+          let showMessagePreview = false;
+          if (mongoose.connection.readyState === 1) {
+            try {
+              const receiver = await User.findOne({ userId: partnerId })
+                .select('notificationPreferences.showMessagePreview')
+                .lean();
+              showMessagePreview = Boolean(receiver?.notificationPreferences?.showMessagePreview);
+            } catch (preferenceError) {
+              console.warn('[Push] Could not load preview preference:', preferenceError.message);
+            }
+          } else {
+            showMessagePreview = Boolean(
+              memoryStore.users.get(partnerId)?.notificationPreferences?.showMessagePreview
+            );
+          }
+          const previewText = showMessagePreview
+            ? (newMsgPayload.text
+              ? (newMsgPayload.text.length > 60 ? newMsgPayload.text.slice(0, 57) + '...' : newMsgPayload.text)
+              : (newMsgPayload.type === 'image' ? '📷 Sent a photo' : newMsgPayload.type === 'audio' ? '🎵 Sent a voice note' : 'New message'))
+            : 'New message';
 
           // Fetch sender's display name for notification title
           let senderName = displayName || userId;
@@ -293,26 +334,57 @@ const setupSocketHandlers = (io) => {
     // 4. Delete Message for Everyone
     socket.on('delete_message', async ({ messageId }) => {
       try {
+        let isAuthorized = false;
         if (mongoose.connection.readyState === 1) {
-          try {
-            await Message.findByIdAndUpdate(messageId, {
-              isDeleted: true,
-              text: 'This message was deleted',
-              mediaUrl: null,
-            });
-          } catch {}
+          const deleted = await Message.findOneAndUpdate(
+            { _id: messageId, sender: userId, receiver: partnerId },
+            { isDeleted: true, text: 'This message was deleted', mediaUrl: null }
+          );
+          isAuthorized = Boolean(deleted);
         }
 
-        const m = memoryStore.messages.find((item) => item._id?.toString() === messageId);
+        const m = memoryStore.messages.find(
+          (item) => item._id?.toString() === messageId && item.sender === userId && item.receiver === partnerId
+        );
         if (m) {
           m.isDeleted = true;
           m.text = 'This message was deleted';
           m.mediaUrl = null;
+          isAuthorized = true;
         }
 
+        if (!isAuthorized) return;
         io.to(roomId).emit('message_deleted', { messageId });
       } catch (err) {
         console.error('Socket delete_message error:', err);
+      }
+    });
+
+    socket.on('broadcast_message_edited', async ({ messageId }) => {
+      try {
+        let editedMessage = null;
+        if (mongoose.connection.readyState === 1) {
+          editedMessage = await Message.findOne({
+            _id: messageId,
+            sender: userId,
+            receiver: partnerId,
+          }).select('text editedAt');
+        } else {
+          editedMessage = memoryStore.messages.find(
+            (item) => item._id?.toString() === messageId
+              && item.sender === userId
+              && item.receiver === partnerId
+          );
+        }
+        if (editedMessage?.editedAt) {
+          io.to(roomId).emit('message_edited', {
+            messageId,
+            text: editedMessage.text,
+            editedAt: editedMessage.editedAt,
+          });
+        }
+      } catch (error) {
+        console.error('Socket broadcast_message_edited error:', error);
       }
     });
 

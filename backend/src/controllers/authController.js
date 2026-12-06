@@ -35,6 +35,7 @@ const initMemoryUsers = async () => {
     pinHash: p1PinHash,
     partnerId: p2Id,
     avatarUrl: null,
+    notificationPreferences: { showMessagePreview: false },
     lastSeen: null,
     lastLogin: null,
     vibeStatus: { emoji: '💖', text: 'Thinking of you', updatedAt: new Date() },
@@ -49,6 +50,7 @@ const initMemoryUsers = async () => {
     pinHash: p2PinHash,
     partnerId: p1Id,
     avatarUrl: null,
+    notificationPreferences: { showMessagePreview: false },
     lastSeen: null,
     lastLogin: null,
     vibeStatus: { emoji: '✨', text: 'Online', updatedAt: new Date() },
@@ -57,7 +59,9 @@ const initMemoryUsers = async () => {
   });
 };
 
-initMemoryUsers();
+if (process.env.NODE_ENV !== 'production') {
+  initMemoryUsers();
+}
 
 /**
  * Step 1: User ID and Password

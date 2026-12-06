@@ -10,8 +10,11 @@ import {
   CornerUpLeft, 
   Trash2, 
   Smile, 
-  Volume2,
-  Info
+  Info,
+  Copy,
+  Star,
+  Pin,
+  Edit2
 } from 'lucide-react';
 
 const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
@@ -22,14 +25,26 @@ export default function MessageBubble({
   theme,
   onReply,
   onDelete,
+  onEdit,
   onReact,
   onBurnNoteView,
   onImageClick,
   onOpenInfo,
+  onCopy,
+  onJumpToMessage,
+  onRetry,
+  onToggleStar,
+  onTogglePin,
+  currentUserId,
+  isHighlighted = false,
 }) {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
+  const [audioPlaybackRate, setAudioPlaybackRate] = useState(1);
+  const [audioPlaybackError, setAudioPlaybackError] = useState(false);
   const [showReactPicker, setShowReactPicker] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editText, setEditText] = useState(message.text || '');
   const audioRef = useRef(null);
 
   // Swipe to reply states
@@ -88,14 +103,20 @@ export default function MessageBubble({
     isSwipingRef.current = false;
   };
 
-  const toggleAudio = () => {
+  const toggleAudio = async () => {
     if (!audioRef.current) return;
     if (isPlayingAudio) {
       audioRef.current.pause();
       setIsPlayingAudio(false);
     } else {
-      audioRef.current.play();
-      setIsPlayingAudio(true);
+      try {
+        await audioRef.current.play();
+        setAudioPlaybackError(false);
+        setIsPlayingAudio(true);
+      } catch (error) {
+        console.error('Could not play voice note:', error);
+        setAudioPlaybackError(true);
+      }
     }
   };
 
@@ -114,6 +135,11 @@ export default function MessageBubble({
     if (isIncinerated || revealed) return;
     setRevealed(true);
     if (onBurnNoteView) onBurnNoteView(message._id);
+  };
+
+  const handleSaveEdit = async () => {
+    const saved = await onEdit?.(message._id, editText);
+    if (saved) setIsEditing(false);
   };
 
   useEffect(() => {
@@ -179,7 +205,8 @@ export default function MessageBubble({
   }
 
   return (
-    <div 
+    <div
+      id={`message-${message._id}`}
       className={`flex flex-col mb-2.5 group relative ${isOwn ? 'items-end' : 'items-start'} touch-pan-y`}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
@@ -198,7 +225,7 @@ export default function MessageBubble({
       )}
 
       {/* Floating Action Bar on hover/focus */}
-      <div className={`flex items-center gap-1 mb-1 transition-opacity opacity-0 group-hover:opacity-100 ${isOwn ? 'justify-end' : 'justify-start'}`}>
+      <div className={`flex items-center gap-1 mb-1 transition-opacity opacity-100 sm:opacity-0 sm:group-hover:opacity-100 ${isOwn ? 'justify-end' : 'justify-start'}`}>
         {/* React Trigger */}
         <div className="relative">
           <button
@@ -234,8 +261,56 @@ export default function MessageBubble({
           onClick={() => onReply(message)}
           className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
           title="Reply"
+          aria-label="Reply to message"
         >
           <CornerUpLeft className="w-3.5 h-3.5" />
+        </button>
+
+        {isOwn && message.type === 'text' && !message.isBurnNote && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditText(message.text || '');
+              setIsEditing(true);
+            }}
+            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
+            title="Edit message (available for 15 minutes)"
+            aria-label="Edit message"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {(message.text || message.mediaUrl) && (
+          <button
+            type="button"
+            onClick={() => onCopy?.(message)}
+            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
+            title="Copy message"
+            aria-label="Copy message"
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onToggleStar?.(message._id)}
+          className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
+          title={message.starredBy?.includes(currentUserId) ? 'Remove star' : 'Star message'}
+          aria-label={message.starredBy?.includes(currentUserId) ? 'Remove star from message' : 'Star message'}
+        >
+          <Star className={`w-3.5 h-3.5 ${message.starredBy?.includes(currentUserId) ? 'fill-amber-400 text-amber-400' : ''}`} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onTogglePin?.(message._id)}
+          className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
+          title={message.isPinned ? 'Unpin message' : 'Pin message'}
+          aria-label={message.isPinned ? 'Unpin message' : 'Pin message'}
+        >
+          <Pin className={`w-3.5 h-3.5 ${message.isPinned ? 'fill-current' : ''}`} />
         </button>
 
         {/* Message Info */}
@@ -270,6 +345,8 @@ export default function MessageBubble({
           transition: swipeOffset === 0 ? 'transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1)' : 'none',
         }}
         className={`max-w-[85%] sm:max-w-[72%] rounded-2xl p-3 shadow-md transition-shadow relative ${
+          isHighlighted ? 'ring-2 ring-violet-400 ring-offset-2 ring-offset-transparent' : ''
+        } ${
           isOwn
             ? 'bg-gradient-to-tr from-indigo-700 via-indigo-600 to-violet-600 text-white rounded-br-xs border border-violet-400/25 shadow-indigo-950/40'
             : isDark
@@ -279,7 +356,11 @@ export default function MessageBubble({
       >
         {/* Quoted Reply Header */}
         {message.replyTo && (
-          <div className={`mb-2 pl-2.5 py-1 text-xs border-l-2 rounded-r-lg ${
+          <button
+            type="button"
+            onClick={() => message.replyTo.messageId && onJumpToMessage?.(message.replyTo.messageId)}
+            disabled={!message.replyTo.messageId}
+            className={`mb-2 w-full text-left pl-2.5 py-1 text-xs border-l-2 rounded-r-lg disabled:cursor-default ${
             isOwn
               ? 'border-violet-200 bg-black/25 text-violet-100'
               : isDark
@@ -292,9 +373,36 @@ export default function MessageBubble({
             <span className="line-clamp-1 opacity-80 text-[11px]">
               {message.replyTo.text || (message.replyTo.type === 'image' ? '📷 Photo' : '🎵 Voice Note')}
             </span>
-          </div>
+          </button>
         )}
 
+        {isEditing ? (
+          <div className="space-y-2">
+            <textarea
+              value={editText}
+              onChange={(event) => setEditText(event.target.value)}
+              maxLength={5000}
+              rows={Math.min(5, Math.max(2, editText.split('\n').length))}
+              className="w-full min-w-48 rounded-lg bg-black/10 p-2 text-sm text-current outline-none ring-1 ring-violet-300"
+              aria-label="Edit message text"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2 text-xs">
+              <button type="button" onClick={() => setIsEditing(false)} className="rounded px-2 py-1 underline">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEdit}
+                disabled={!editText.trim()}
+                className="rounded bg-violet-600 px-2 py-1 font-semibold text-white disabled:opacity-50"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Burn Note Feature */}
         {message.isBurnNote ? (
           <div className="space-y-2 min-w-[190px]">
@@ -322,7 +430,7 @@ export default function MessageBubble({
                 <Eye className="w-3.5 h-3.5" /> Tap to reveal ({message.burnAfterSeconds || 10}s)
               </button>
             ) : (
-              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words font-medium py-1">
+              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words font-medium py-1 select-text">
                 {message.text}
               </p>
             )}
@@ -386,7 +494,12 @@ export default function MessageBubble({
                 </button>
 
                 <div className="flex-1">
-                  <div className="flex items-center gap-1 h-5">
+                  {audioPlaybackError && (
+                    <span className="text-[10px] text-rose-200" role="alert">
+                      Playback unavailable
+                    </span>
+                  )}
+                  <div className="flex items-center gap-1 h-5" role="img" aria-label="Voice note waveform">
                     {[10, 20, 12, 24, 16, 22, 10, 24, 14, 18, 8, 20].map((h, i) => (
                       <span
                         key={i}
@@ -399,12 +512,21 @@ export default function MessageBubble({
                       />
                     ))}
                   </div>
-                  <div className="w-full bg-black/20 rounded-full h-1 mt-1 overflow-hidden">
-                    <div
-                      className={`h-full ${isOwn ? 'bg-white' : 'bg-violet-500'}`}
-                      style={{ width: `${audioProgress}%` }}
-                    />
-                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={audioProgress}
+                    onChange={(event) => {
+                      if (audioRef.current?.duration) {
+                        const progress = Number(event.target.value);
+                        audioRef.current.currentTime = (progress / 100) * audioRef.current.duration;
+                        setAudioProgress(progress);
+                      }
+                    }}
+                    className="mt-1 h-1 w-full cursor-pointer accent-violet-500"
+                    aria-label="Seek voice note"
+                  />
                 </div>
 
                 <button
@@ -414,20 +536,54 @@ export default function MessageBubble({
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
+                <label className="sr-only" htmlFor={`voice-speed-${message._id}`}>Voice note playback speed</label>
+                <select
+                  id={`voice-speed-${message._id}`}
+                  value={audioPlaybackRate}
+                  onChange={(event) => {
+                    const rate = Number(event.target.value);
+                    setAudioPlaybackRate(rate);
+                    if (audioRef.current) audioRef.current.playbackRate = rate;
+                  }}
+                  className={`rounded-md px-1 py-1 text-[10px] ${
+                    isOwn ? 'bg-white/15 text-white' : isDark ? 'bg-black/20 text-white' : 'bg-slate-100 text-slate-700'
+                  }`}
+                  aria-label="Voice note playback speed"
+                >
+                  <option value={1}>1x</option>
+                  <option value={1.5}>1.5x</option>
+                  <option value={2}>2x</option>
+                </select>
               </div>
             )}
 
             {/* Message Text */}
             {message.text && (
-              <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${isOwn || isDark ? 'text-slate-50' : 'text-slate-800'}`}>
+              <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words select-text ${isOwn || isDark ? 'text-slate-50' : 'text-slate-800'}`}>
                 {message.text}
               </p>
             )}
           </>
         )}
+          </>
+        )}
 
         {/* Footer: Time & Status Ticks */}
         <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] opacity-80 select-none">
+          {isOwn && message.sendState === 'sending' && (
+            <span className="text-violet-200/80" role="status">Sending…</span>
+          )}
+          {isOwn && message.sendState === 'failed' && (
+            <button
+              type="button"
+              onClick={() => onRetry?.(message)}
+              className="font-semibold text-rose-200 underline underline-offset-2"
+              aria-label="Message failed to send. Retry."
+            >
+              Failed · Retry
+            </button>
+          )}
+          {message.editedAt && <span className="italic">Edited</span>}
           <span className={isOwn || isDark ? 'text-violet-200/90' : 'text-slate-500'}>
             {formatTime(message.createdAt)}
           </span>

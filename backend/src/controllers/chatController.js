@@ -10,17 +10,34 @@ const { memoryStore } = require('./authController');
 const getMessages = async (req, res) => {
   try {
     const { userId, partnerId } = req.user;
-    const limit = parseInt(req.query.limit, 10) || 100;
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 1000) : 100;
+    const searchTerm = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
+    const escapedSearchTerm = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const conversationFilter = {
+      $or: [
+        { sender: userId, receiver: partnerId },
+        { sender: partnerId, receiver: userId },
+      ],
+    };
+    const messageFilter = escapedSearchTerm
+      ? {
+          $and: [
+            conversationFilter,
+            {
+              $or: [
+                { text: { $regex: escapedSearchTerm, $options: 'i' } },
+                { mediaUrl: { $regex: escapedSearchTerm, $options: 'i' } },
+              ],
+            },
+          ],
+        }
+      : conversationFilter;
 
     let messages = [];
     if (mongoose.connection.readyState === 1) {
       try {
-        messages = await Message.find({
-          $or: [
-            { sender: userId, receiver: partnerId },
-            { sender: partnerId, receiver: userId },
-          ],
-        })
+        messages = await Message.find(messageFilter)
           .sort({ createdAt: -1 })
           .limit(limit)
           .lean();
@@ -31,8 +48,14 @@ const getMessages = async (req, res) => {
       }
     }
 
-    if (!messages || messages.length === 0) {
-      messages = memoryStore.messages.slice(-limit);
+    if (mongoose.connection.readyState !== 1) {
+      messages = memoryStore.messages
+        .filter((message) =>
+          (message.sender === userId && message.receiver === partnerId)
+          || (message.sender === partnerId && message.receiver === userId)
+        )
+        .filter((message) => !escapedSearchTerm || new RegExp(escapedSearchTerm, 'i').test(message.text || ''))
+        .slice(-limit);
     }
 
     // Auto mark received messages as delivered/read
@@ -115,25 +138,27 @@ const clearChatHistory = async (req, res) => {
 const deleteMessage = async (req, res) => {
   try {
     const { messageId } = req.params;
+    const { userId, partnerId } = req.user;
 
     if (mongoose.connection.readyState === 1) {
-      try {
-        await Message.findByIdAndUpdate(messageId, {
-          isDeleted: true,
-          text: 'This message was deleted',
-          mediaUrl: null,
-        });
-      } catch (dbErr) {
-        console.warn('DB delete message error:', dbErr.message);
-      }
+      const deleted = await Message.findOneAndUpdate(
+        { _id: messageId, sender: userId, receiver: partnerId },
+        { isDeleted: true, text: 'This message was deleted', mediaUrl: null },
+        { new: true }
+      );
+      if (!deleted) return res.status(404).json({ success: false, message: 'Message not found.' });
     }
 
-    // Update memoryStore
-    const msg = memoryStore.messages.find((m) => m._id?.toString() === messageId);
+    const msg = memoryStore.messages.find(
+      (m) => m._id?.toString() === messageId && m.sender === userId && m.receiver === partnerId
+    );
     if (msg) {
       msg.isDeleted = true;
       msg.text = 'This message was deleted';
       msg.mediaUrl = null;
+    }
+    if (mongoose.connection.readyState !== 1 && !msg) {
+      return res.status(404).json({ success: false, message: 'Message not found.' });
     }
 
     return res.json({
@@ -142,6 +167,50 @@ const deleteMessage = async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const editMessage = async (req, res) => {
+  try {
+    const { userId, partnerId } = req.user;
+    const { messageId } = req.params;
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text || text.length > 5000) {
+      return res.status(400).json({ success: false, message: 'Message text must be between 1 and 5000 characters.' });
+    }
+
+    const conversationMessage = { _id: messageId, sender: userId, receiver: partnerId };
+    let message = null;
+    if (mongoose.connection.readyState === 1) {
+      message = await Message.findOne(conversationMessage);
+    } else {
+      message = memoryStore.messages.find(
+        (item) => item._id?.toString() === messageId && item.sender === userId && item.receiver === partnerId
+      );
+    }
+    if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
+    if (message.type !== 'text' || message.isDeleted || message.isBurnNote) {
+      return res.status(400).json({ success: false, message: 'This message cannot be edited.' });
+    }
+    if (Date.now() - new Date(message.createdAt).getTime() > 15 * 60 * 1000) {
+      return res.status(400).json({ success: false, message: 'Messages can only be edited for 15 minutes.' });
+    }
+
+    const editedAt = new Date();
+    if (mongoose.connection.readyState === 1) {
+      message = await Message.findOneAndUpdate(
+        conversationMessage,
+        { text, editedAt },
+        { new: true }
+      ).lean();
+    } else {
+      message.text = text;
+      message.editedAt = editedAt;
+    }
+    return res.json({ success: true, message: { _id: messageId, text, editedAt } });
+  } catch (error) {
+    console.error('editMessage error:', error);
+    return res.status(500).json({ success: false, message: 'Could not edit message.' });
   }
 };
 
@@ -203,6 +272,94 @@ const reactMessage = async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const toggleStarMessage = async (req, res) => {
+  try {
+    const { userId, partnerId } = req.user;
+    const { messageId } = req.params;
+    const conversation = {
+      $or: [
+        { sender: userId, receiver: partnerId },
+        { sender: partnerId, receiver: userId },
+      ],
+    };
+    let message = null;
+    if (mongoose.connection.readyState === 1) {
+      message = await Message.findOne({ _id: messageId, ...conversation });
+    } else {
+      message = memoryStore.messages.find((item) =>
+        item._id?.toString() === messageId
+        && ((item.sender === userId && item.receiver === partnerId)
+          || (item.sender === partnerId && item.receiver === userId))
+      );
+    }
+    if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
+
+    const starredBy = message.starredBy || [];
+    const isStarred = starredBy.includes(userId);
+    if (mongoose.connection.readyState === 1) {
+      message = await Message.findOneAndUpdate(
+        { _id: messageId, ...conversation },
+        isStarred ? { $pull: { starredBy: userId } } : { $addToSet: { starredBy: userId } },
+        { new: true }
+      );
+    } else if (isStarred) {
+      message.starredBy = starredBy.filter((id) => id !== userId);
+    } else {
+      message.starredBy = [...starredBy, userId];
+    }
+    return res.json({ success: true, isStarred: !isStarred, starredBy: message.starredBy });
+  } catch (error) {
+    console.error('toggleStarMessage error:', error);
+    return res.status(500).json({ success: false, message: 'Could not update starred message.' });
+  }
+};
+
+const togglePinnedMessage = async (req, res) => {
+  try {
+    const { userId, partnerId } = req.user;
+    const { messageId } = req.params;
+    const conversation = {
+      $or: [
+        { sender: userId, receiver: partnerId },
+        { sender: partnerId, receiver: userId },
+      ],
+    };
+    let message = null;
+    if (mongoose.connection.readyState === 1) {
+      message = await Message.findOne({ _id: messageId, ...conversation });
+    } else {
+      message = memoryStore.messages.find((item) =>
+        item._id?.toString() === messageId
+        && ((item.sender === userId && item.receiver === partnerId)
+          || (item.sender === partnerId && item.receiver === userId))
+      );
+    }
+    if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
+
+    const isPinned = !message.isPinned;
+    if (mongoose.connection.readyState === 1) {
+      await Message.updateMany(conversation, { isPinned: false });
+      message = await Message.findOneAndUpdate(
+        { _id: messageId, ...conversation },
+        { isPinned },
+        { new: true }
+      );
+    } else {
+      memoryStore.messages.forEach((item) => {
+        if (
+          (item.sender === userId && item.receiver === partnerId)
+          || (item.sender === partnerId && item.receiver === userId)
+        ) item.isPinned = false;
+      });
+      message.isPinned = isPinned;
+    }
+    return res.json({ success: true, isPinned });
+  } catch (error) {
+    console.error('togglePinnedMessage error:', error);
+    return res.status(500).json({ success: false, message: 'Could not update pinned message.' });
   }
 };
 
@@ -336,12 +493,38 @@ const updateVibe = async (req, res) => {
   }
 };
 
+const updateNotificationPreferences = async (req, res) => {
+  try {
+    const showMessagePreview = Boolean(req.body?.showMessagePreview);
+    const { userId } = req.user;
+
+    if (mongoose.connection.readyState === 1) {
+      await User.findOneAndUpdate(
+        { userId },
+        { 'notificationPreferences.showMessagePreview': showMessagePreview }
+      );
+    } else if (memoryStore.users.has(userId)) {
+      const user = memoryStore.users.get(userId);
+      user.notificationPreferences = { showMessagePreview };
+    }
+
+    return res.json({ success: true, notificationPreferences: { showMessagePreview } });
+  } catch (error) {
+    console.error('updateNotificationPreferences error:', error);
+    return res.status(500).json({ success: false, message: 'Could not save notification preferences.' });
+  }
+};
+
 module.exports = {
   getMessages,
   clearChatHistory,
   deleteMessage,
+  editMessage,
   reactMessage,
+  toggleStarMessage,
+  togglePinnedMessage,
   uploadMedia,
   burnNoteAction,
   updateVibe,
+  updateNotificationPreferences,
 };

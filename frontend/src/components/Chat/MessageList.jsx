@@ -1,9 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import MessageBubble from './MessageBubble';
 import { WALLPAPERS } from '../../utils/wallpapers';
 
 export default function MessageList({
   messages,
+  searchResults,
+  pinnedMessage,
   currentUser,
   partner,
   isPartnerTyping,
@@ -11,13 +13,25 @@ export default function MessageList({
   theme,
   onReply,
   onDelete,
+  onEdit,
   onReact,
   onBurnNoteView,
   onImageClick,
   onOpenInfo,
+  onCopy,
+  onJumpToMessage,
+  onRetry,
+  onToggleStar,
+  onTogglePin,
 }) {
   const bottomRef = useRef(null);
   const containerRef = useRef(null);
+  const displayedMessages = searchResults ?? messages;
+  const shouldStickToBottomRef = useRef(true);
+  const previousMessageCountRef = useRef(messages.length);
+  const [newMessageCount, setNewMessageCount] = useState(0);
+  const [highlightedMessageId, setHighlightedMessageId] = useState(null);
+  const isSecureTransport = window.location.protocol === 'https:';
 
   const selectedWp = WALLPAPERS.find((w) => w.id === activeWallpaper) || WALLPAPERS[0];
   const getDateKey = (dateStr) => {
@@ -42,35 +56,97 @@ export default function MessageList({
   };
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isPartnerTyping]);
+    const newMessages = messages.slice(previousMessageCountRef.current);
+    previousMessageCountRef.current = messages.length;
+    const hasOwnMessage = newMessages.some(
+      (message) => message.sender?.toLowerCase() === currentUser?.userId?.toLowerCase()
+    );
+
+    if (shouldStickToBottomRef.current || hasOwnMessage) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      setNewMessageCount(0);
+    } else if (newMessages.length > 0) {
+      setNewMessageCount((count) => count + newMessages.length);
+    }
+  }, [messages, isPartnerTyping, currentUser?.userId]);
+
+  const handleScroll = () => {
+    const container = containerRef.current;
+    if (!container) return;
+    shouldStickToBottomRef.current =
+      container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+    if (shouldStickToBottomRef.current) setNewMessageCount(0);
+  };
+
+  const jumpToLatest = () => {
+    shouldStickToBottomRef.current = true;
+    setNewMessageCount(0);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  };
+
+  const jumpToMessage = (messageId) => {
+    const target = document.getElementById(`message-${messageId}`);
+    if (!target) {
+      onJumpToMessage?.(messageId);
+      return;
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMessageId(messageId);
+    window.setTimeout(() => setHighlightedMessageId(null), 1400);
+  };
 
   return (
     <div
       ref={containerRef}
+      onScroll={handleScroll}
       style={theme === 'dark' ? selectedWp.patternStyle : undefined}
       className={`flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-4 py-4 space-y-1 relative transition-colors ${
         theme === 'dark' ? selectedWp.className : 'bg-slate-100'
       }`}
     >
-      {messages.length === 0 && (
+      {pinnedMessage && (
+        <button
+          type="button"
+          onClick={() => jumpToMessage(pinnedMessage._id)}
+          className={`sticky top-0 z-10 mb-3 flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs shadow-md ${
+            theme === 'dark'
+              ? 'border-violet-500/30 bg-[#17133b]/95 text-violet-100'
+              : 'border-violet-200 bg-white/95 text-slate-700'
+          }`}
+          aria-label="Jump to pinned message"
+        >
+          <span aria-hidden="true">📌</span>
+          <span className="font-semibold">Pinned</span>
+          <span className="min-w-0 flex-1 truncate">{pinnedMessage.text || 'Shared media'}</span>
+        </button>
+      )}
+      {searchResults !== null && searchResults?.length === 0 && (
+        <div className={`py-10 text-center text-sm ${theme === 'dark' ? 'text-violet-300' : 'text-slate-500'}`}>
+          No messages matched this search.
+        </div>
+      )}
+
+      {displayedMessages.length === 0 && searchResults === null && (
         <div className="h-full flex flex-col items-center justify-center text-center py-16 px-4">
           <div className="w-16 h-16 rounded-full bg-violet-600/20 border border-violet-500/30 flex items-center justify-center mb-3 text-violet-300 text-2xl shadow-lg">
             💬
           </div>
           <p className={`text-sm font-medium ${theme === 'dark' ? 'text-violet-200' : 'text-slate-700'}`}>
-            End-to-end encrypted 1-on-1 Room
+            Private 1-on-1 Room
           </p>
           <p className={`text-xs max-w-xs mt-1 ${theme === 'dark' ? 'text-violet-400/60' : 'text-slate-500'}`}>
-            Messages, voice notes, and live WebRTC calls are secure. Swipe right on any message to reply.
+            {isSecureTransport
+              ? 'Connection is protected in transit by HTTPS/WSS. Messages are not end-to-end encrypted.'
+              : 'This connection is not encrypted in transit. Messages are not end-to-end encrypted.'}
+            {' '}Swipe right on any message to reply.
           </p>
         </div>
       )}
 
-      {messages.map((msg, index) => {
+      {displayedMessages.map((msg, index) => {
         const isOwn = msg.sender === currentUser?.userId;
         const dateKey = getDateKey(msg.createdAt);
-        const previousDateKey = index > 0 ? getDateKey(messages[index - 1].createdAt) : null;
+        const previousDateKey = index > 0 ? getDateKey(displayedMessages[index - 1].createdAt) : null;
         return (
           <React.Fragment key={msg._id || index}>
             {dateKey && dateKey !== previousDateKey && (
@@ -90,10 +166,18 @@ export default function MessageList({
               theme={theme}
               onReply={onReply}
               onDelete={onDelete}
+              onEdit={onEdit}
               onReact={onReact}
               onBurnNoteView={onBurnNoteView}
               onImageClick={onImageClick}
               onOpenInfo={onOpenInfo}
+              onCopy={onCopy}
+              onJumpToMessage={jumpToMessage}
+              onRetry={onRetry}
+              onToggleStar={onToggleStar}
+              onTogglePin={onTogglePin}
+              currentUserId={currentUser?.userId}
+              isHighlighted={highlightedMessageId === msg._id}
             />
           </React.Fragment>
         );
@@ -118,6 +202,17 @@ export default function MessageList({
       )}
 
       <div ref={bottomRef} className="h-1" />
+      {newMessageCount > 0 && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          className="sticky bottom-3 float-right z-20 mr-2 rounded-full bg-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-lg hover:bg-violet-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300"
+          aria-live="polite"
+          aria-label={`${newMessageCount} new message${newMessageCount === 1 ? '' : 's'}. Jump to latest.`}
+        >
+          {newMessageCount} new {newMessageCount === 1 ? 'message' : 'messages'} ↓
+        </button>
+      )}
     </div>
   );
 }

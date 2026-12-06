@@ -31,24 +31,6 @@ if (import.meta.env.VITE_TURN_URLS) {
   });
 }
 
-// Send SDP only after ICE gathering finishes. This avoids losing early trickle
-// candidates before the receiver has received the incoming-call event/listeners.
-const waitForIceGathering = (pc) => new Promise((resolve) => {
-  if (pc.iceGatheringState === 'complete') return resolve();
-  let timeoutId;
-  const finish = () => {
-    pc.removeEventListener('icegatheringstatechange', onStateChange);
-    if (timeoutId) clearTimeout(timeoutId);
-    resolve();
-  };
-  const onStateChange = () => {
-    if (pc.iceGatheringState === 'complete') finish();
-  };
-  pc.addEventListener('icegatheringstatechange', onStateChange);
-  // Do not leave the call hanging indefinitely on a broken network.
-  timeoutId = setTimeout(finish, 8000);
-});
-
 export default function CallModal({
   callState, // null | { mode: 'outgoing' | 'incoming' | 'connected', callType: 'video' | 'audio', callerName, callerAvatar, callerId, offer }
   partner,
@@ -65,6 +47,9 @@ export default function CallModal({
   const [facingMode, setFacingMode] = useState('user');
   const [callDuration, setCallDuration] = useState(0);
   const [statusText, setStatusText] = useState('');
+  const [audioOutputDevices, setAudioOutputDevices] = useState([]);
+  const [selectedAudioOutput, setSelectedAudioOutput] = useState('default');
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -74,11 +59,49 @@ export default function CallModal({
   const durationTimerRef = useRef(null);
   const timeoutTimerRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
+  const pendingLocalCandidatesRef = useRef([]);
+  const localSignalingReadyRef = useRef(false);
 
   const isVideo = callState?.callType === 'video';
   const isDark = theme === 'dark';
+  const supportsAudioOutputSelection = typeof HTMLMediaElement !== 'undefined'
+    && 'setSinkId' in HTMLMediaElement.prototype;
   const partnerName = callState?.callerName || partner?.displayName || 'Partner';
   const partnerAvatar = callState?.callerAvatar || partner?.avatarUrl;
+
+  const refreshAudioOutputDevices = async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setAudioOutputDevices(devices.filter((device) => device.kind === 'audiooutput'));
+    } catch (error) {
+      console.warn('Could not enumerate audio output devices:', error);
+    }
+  };
+
+  const flushLocalCandidates = () => {
+    localSignalingReadyRef.current = true;
+    while (pendingLocalCandidatesRef.current.length > 0) {
+      socket?.emit('ice_candidate', {
+        candidate: pendingLocalCandidatesRef.current.shift(),
+      });
+    }
+  };
+
+  const handleAudioOutputChange = async (event) => {
+    const audioElement = remoteAudioRef.current;
+    setSelectedAudioOutput(event.target.value);
+    if (!audioElement || typeof audioElement.setSinkId !== 'function') {
+      setStatusText('Choose the output device in your phone or browser settings.');
+      return;
+    }
+    try {
+      await audioElement.setSinkId(event.target.value);
+    } catch (error) {
+      console.error('Could not change audio output:', error);
+      setStatusText('Could not switch audio output. Check your device settings.');
+    }
+  };
 
   // Keep the modal idle when closed so it never starts a ringtone without a call.
   useEffect(() => {
@@ -153,6 +176,17 @@ export default function CallModal({
     try {
       const pc = new RTCPeerConnection(ICE_SERVERS);
       peerConnectionRef.current = pc;
+      localSignalingReadyRef.current = false;
+      pendingLocalCandidatesRef.current = [];
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        const candidate = event.candidate.toJSON();
+        if (localSignalingReadyRef.current) {
+          socket?.emit('ice_candidate', { candidate });
+        } else {
+          pendingLocalCandidatesRef.current.push(candidate);
+        }
+      };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
           setCallMode('connected');
@@ -160,6 +194,13 @@ export default function CallModal({
           setStatusText('Could not connect. Check network or TURN settings.');
         } else if (pc.connectionState === 'connecting') {
           setStatusText('Connecting media...');
+        } else if (pc.connectionState === 'disconnected') {
+          setStatusText('Connection interrupted. Trying to reconnect…');
+        }
+      };
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          setStatusText('Network path failed. A TURN relay may be needed.');
         }
       };
 
@@ -175,7 +216,9 @@ export default function CallModal({
           }
           if (remoteAudioRef.current) {
             remoteAudioRef.current.srcObject = remoteStreamRef.current;
-            remoteAudioRef.current.play().catch(() => {});
+            remoteAudioRef.current.play()
+              .then(() => setAudioPlaybackBlocked(false))
+              .catch(() => setAudioPlaybackBlocked(true));
           }
         }
       };
@@ -185,19 +228,33 @@ export default function CallModal({
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: type === 'video' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
-          audio: true,
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
         });
       } catch (mediaErr) {
         // If video fails (no camera on device), try audio only
         if (type === 'video') {
           console.warn('Video access failed, falling back to audio only:', mediaErr);
-          stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1,
+            },
+          });
         } else {
           throw mediaErr;
         }
       }
 
       setLocalStream(stream);
+      await refreshAudioOutputDevices();
 
       if (localVideoRef.current && stream.getVideoTracks().length > 0) {
         localVideoRef.current.srcObject = stream;
@@ -236,13 +293,13 @@ export default function CallModal({
           offerToReceiveVideo: isVideo,
         });
         await pc.setLocalDescription(offer);
-        await waitForIceGathering(pc);
         if (!isMounted || pc.signalingState === 'closed') return;
 
         socket.emit('call_user', {
           callType: callState.callType,
           offer: pc.localDescription,
         });
+        flushLocalCandidates();
       } catch (err) {
         console.error('Offer creation error:', err);
       }
@@ -350,7 +407,9 @@ export default function CallModal({
       }
       if (remoteAudioRef.current && remoteStreamRef.current.getTracks().length > 0) {
         remoteAudioRef.current.srcObject = remoteStreamRef.current;
-        remoteAudioRef.current.play().catch(() => {});
+        remoteAudioRef.current.play()
+          .then(() => setAudioPlaybackBlocked(false))
+          .catch(() => setAudioPlaybackBlocked(true));
       }
       if (localVideoRef.current && localStream) {
         localVideoRef.current.srcObject = localStream;
@@ -379,11 +438,11 @@ export default function CallModal({
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await waitForIceGathering(pc);
 
       if (socket) {
         socket.emit('answer_call', { answer: pc.localDescription });
       }
+      flushLocalCandidates();
 
       setStatusText('Connecting media...');
     } catch (err) {
@@ -480,7 +539,7 @@ export default function CallModal({
       isDark ? 'bg-[#090717]/98 text-white' : 'bg-slate-50/98 text-slate-900'
     }`}>
       {/* Hidden audio element for remote stream */}
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      <audio ref={remoteAudioRef} autoPlay playsInline aria-hidden="true" className="absolute w-px h-px opacity-0 pointer-events-none" />
 
       {/* TOP STATUS BAR */}
       <div className="w-full flex items-center justify-between z-20 pt-2 sm:pt-4 max-w-lg">
@@ -513,6 +572,7 @@ export default function CallModal({
               ref={remoteVideoRef}
               autoPlay
               playsInline
+              muted
               className="w-full h-full object-cover"
             />
 
@@ -566,6 +626,11 @@ export default function CallModal({
             <p className={`text-sm font-medium ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
               {statusText}
             </p>
+            {callMode === 'connected' && (
+              <p className={`mt-2 max-w-xs text-xs ${isDark ? 'text-violet-300/70' : 'text-slate-500'}`}>
+                Call audio uses your selected speaker or connected headset. If audio is blocked, tap Enable audio.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -602,6 +667,43 @@ export default function CallModal({
           <div className={`flex items-center gap-3 sm:gap-4 border rounded-3xl p-3 sm:p-4 backdrop-blur-xl shadow-2xl ${
             isDark ? 'bg-[#16123a]/90 border-violet-500/30' : 'bg-white/95 border-slate-200'
           }`}>
+            {supportsAudioOutputSelection && audioOutputDevices.length > 0 && (
+              <label className="sr-only" htmlFor="call-audio-output">Audio output</label>
+            )}
+            {supportsAudioOutputSelection && audioOutputDevices.length > 0 && (
+              <select
+                id="call-audio-output"
+                value={selectedAudioOutput}
+                onChange={handleAudioOutputChange}
+                className={`max-w-28 sm:max-w-36 p-2 rounded-xl text-xs ${
+                  isDark ? 'bg-[#211c46] text-white' : 'bg-slate-100 text-slate-700'
+                }`}
+                title="Choose speaker or connected earphones"
+              >
+                <option value="default">Default audio</option>
+                {audioOutputDevices
+                  .filter((device) => device.deviceId && device.deviceId !== 'default')
+                  .map((device, index) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label || `Audio output ${index + 1}`}
+                    </option>
+                  ))}
+              </select>
+            )}
+            {audioPlaybackBlocked && (
+              <button
+                type="button"
+                onClick={() => remoteAudioRef.current?.play()
+                  .then(() => setAudioPlaybackBlocked(false))
+                  .catch((error) => {
+                    console.error('Could not start call audio playback:', error);
+                    setStatusText('Tap again or check your device audio permissions.');
+                  })}
+                className="px-2 py-1 rounded-lg bg-amber-500 text-black text-xs font-semibold"
+              >
+                Enable audio
+              </button>
+            )}
             {/* Mute Mic */}
             <button
               onClick={toggleMute}

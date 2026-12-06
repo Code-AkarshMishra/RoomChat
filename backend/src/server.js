@@ -14,18 +14,68 @@ const app = express();
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
-const CLIENT_URL = process.env.CLIENT_URL || '*';
+const isProduction = process.env.NODE_ENV === 'production';
+const allowedOrigins = (process.env.CLIENT_URL || (isProduction ? '' : 'http://localhost:5173'))
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+  .map((origin) => new URL(origin).origin);
+
+const validateProductionConfig = () => {
+  if (!isProduction) return;
+
+  const required = [
+    'JWT_SECRET',
+    'CLIENT_URL',
+    'MONGO_URI',
+    'PARTNER_ONE_USER_ID',
+    'PARTNER_ONE_PASS',
+    'PARTNER_ONE_PIN',
+    'PARTNER_TWO_USER_ID',
+    'PARTNER_TWO_PASS',
+    'PARTNER_TWO_PIN',
+  ];
+  const missing = required.filter((name) => !process.env[name]?.trim());
+  if (missing.length) {
+    throw new Error(`Missing required production environment variables: ${missing.join(', ')}`);
+  }
+
+  if (process.env.JWT_SECRET.length < 32 || /change|replace|example|sample/i.test(process.env.JWT_SECRET)) {
+    throw new Error('JWT_SECRET must be a unique, random value of at least 32 characters.');
+  }
+  if (allowedOrigins.length === 0) {
+    throw new Error('CLIENT_URL must contain at least one valid frontend origin in production.');
+  }
+  if (allowedOrigins.some((origin) => !origin.startsWith('https://'))) {
+    throw new Error('Production CLIENT_URL origins must use HTTPS.');
+  }
+
+  const demoValues = new Set([
+    'SecretPass@123', 'SecretPass@456', '1337', '7331',
+  ]);
+  const configuredValues = [
+    process.env.PARTNER_ONE_PASS,
+    process.env.PARTNER_ONE_PIN,
+    process.env.PARTNER_TWO_PASS,
+    process.env.PARTNER_TWO_PIN,
+  ];
+  if (configuredValues.some((value) => demoValues.has(value))) {
+    throw new Error('Production partner credentials must not use the documented demo values.');
+  }
+};
+
+const isOriginAllowed = (origin) => {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  return !isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+};
 
 // Setup CORS
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps, curl, uptime bots) or matching CLIENT_URL
-      if (!origin || CLIENT_URL === '*' || origin.includes(CLIENT_URL) || origin.includes('localhost') || origin.includes('127.0.0.1')) {
-        callback(null, true);
-      } else {
-        callback(null, true); // Permissive in dev/prod with credential headers
-      }
+      if (isOriginAllowed(origin)) return callback(null, true);
+      return callback(new Error(`Origin is not allowed by CORS: ${origin}`));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -46,7 +96,11 @@ app.use('/api/chat', chatRoutes);
 // Socket.io Setup
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) return callback(null, true);
+      return callback(new Error(`Origin is not allowed by Socket.IO CORS: ${origin}`));
+    },
+    credentials: true,
     methods: ['GET', 'POST'],
   },
   pingTimeout: 20000,
@@ -74,6 +128,7 @@ if (process.env.AUTO_PING_URL) {
 
 // Start Server
 const startServer = async () => {
+  validateProductionConfig();
   await connectDB();
 
   server.listen(PORT, () => {

@@ -9,7 +9,9 @@ import {
   Palette, 
   Maximize, 
   Minimize, 
-  Check 
+  Check,
+  Search,
+  X
 } from 'lucide-react';
 import { WALLPAPERS } from '../../utils/wallpapers';
 
@@ -23,9 +25,12 @@ export default function ChatHeader({
   onSelectWallpaper,
   onPanicExit,
   onOpenSettings,
+  onSearchMessages,
   theme,
 }) {
   const [showWallpaperMenu, setShowWallpaperMenu] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
 
   const isDark = theme === 'dark';
@@ -67,7 +72,7 @@ export default function ChatHeader({
   };
 
   return (
-    <header className={`h-16 px-3 sm:px-4 border-b flex items-center justify-between z-30 sticky top-0 backdrop-blur-md shadow-sm transition-colors select-none ${
+    <header className={`h-16 px-3 sm:px-4 border-b flex items-center justify-between z-30 sticky top-0 backdrop-blur-md shadow-sm transition-colors select-none relative ${
       isDark ? 'bg-[#110e2d]/95 border-violet-500/20 text-white' : 'bg-white/95 border-slate-200 text-slate-900'
     }`}>
       {/* LEFT: Partner Avatar & Presence Status */}
@@ -111,6 +116,23 @@ export default function ChatHeader({
 
       {/* RIGHT: Controls Toolbar */}
       <div className="flex items-center gap-1 sm:gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            const nextOpen = !searchOpen;
+            setSearchOpen(nextOpen);
+            if (!nextOpen) {
+              setSearchText('');
+              onSearchMessages?.('');
+            }
+          }}
+          className={`p-2 rounded-xl ${isDark ? 'text-violet-200 hover:bg-violet-800/40' : 'text-slate-600 hover:bg-violet-100'}`}
+          title="Search chat history"
+          aria-label="Search chat history"
+        >
+          <Search className="w-4.5 h-4.5" />
+        </button>
+
         {/* WebRTC Video Call */}
         <button
           onClick={() => onStartCall('video')}
@@ -221,6 +243,45 @@ export default function ChatHeader({
           <ShieldAlert className="w-4.5 h-4.5" />
         </button>
       </div>
+
+      {searchOpen && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSearchMessages?.(searchText);
+          }}
+          className={`absolute right-2 top-[calc(100%+0.5rem)] z-50 flex w-[calc(100vw-1rem)] max-w-sm gap-2 rounded-2xl border p-2 shadow-xl ${
+            isDark ? 'border-violet-500/30 bg-[#16123a]' : 'border-slate-200 bg-white'
+          }`}
+          role="search"
+        >
+          <input
+            type="search"
+            autoFocus
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search messages and media links"
+            aria-label="Search messages and media links"
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+              isDark ? 'bg-[#0e0c24] text-white placeholder:text-violet-400/60' : 'bg-slate-100 text-slate-900'
+            }`}
+          />
+          <button type="submit" className="rounded-xl bg-violet-600 px-3 text-xs font-semibold text-white">
+            Search
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchText('');
+              onSearchMessages?.('');
+            }}
+            className={`rounded-xl p-2 ${isDark ? 'text-violet-200 hover:bg-violet-800/40' : 'text-slate-600 hover:bg-slate-100'}`}
+            aria-label="Clear search"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </form>
+      )}
     </header>
   );
 }

@@ -12,6 +12,7 @@ import {
 import { sounds } from '../../utils/soundEffects';
 
 const ICE_SERVERS = {
+  iceCandidatePoolSize: 4,
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -58,9 +59,12 @@ export default function CallModal({
   const remoteStreamRef = useRef(new MediaStream());
   const durationTimerRef = useRef(null);
   const timeoutTimerRef = useRef(null);
+  const mediaConnectionTimerRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
   const pendingLocalCandidatesRef = useRef([]);
   const localSignalingReadyRef = useRef(false);
+  const isAcceptingCallRef = useRef(false);
+  const callAcceptedRef = useRef(false);
 
   const isVideo = callState?.callType === 'video';
   const isDark = theme === 'dark';
@@ -105,6 +109,8 @@ export default function CallModal({
 
   // Keep the modal idle when closed so it never starts a ringtone without a call.
   useEffect(() => {
+    isAcceptingCallRef.current = false;
+    callAcceptedRef.current = false;
     setCallMode(callState?.mode || 'idle');
   }, [callState?.mode]);
 
@@ -119,6 +125,10 @@ export default function CallModal({
       clearTimeout(timeoutTimerRef.current);
       timeoutTimerRef.current = null;
     }
+    if (mediaConnectionTimerRef.current) {
+      clearTimeout(mediaConnectionTimerRef.current);
+      mediaConnectionTimerRef.current = null;
+    }
     if (localStream) {
       localStream.getTracks().forEach((t) => t.stop());
     }
@@ -131,6 +141,8 @@ export default function CallModal({
     setRemoteStream(null);
     setCallDuration(0);
     pendingCandidatesRef.current = [];
+    isAcceptingCallRef.current = false;
+    callAcceptedRef.current = false;
   };
 
   // Sound effects & ringtone management
@@ -188,19 +200,34 @@ export default function CallModal({
         }
       };
       pc.onconnectionstatechange = () => {
+        if (!callAcceptedRef.current) return;
         if (pc.connectionState === 'connected') {
+          if (mediaConnectionTimerRef.current) {
+            clearTimeout(mediaConnectionTimerRef.current);
+            mediaConnectionTimerRef.current = null;
+          }
           setCallMode('connected');
         } else if (pc.connectionState === 'failed') {
-          setStatusText('Could not connect. Check network or TURN settings.');
-        } else if (pc.connectionState === 'connecting') {
+          if (mediaConnectionTimerRef.current) {
+            clearTimeout(mediaConnectionTimerRef.current);
+            mediaConnectionTimerRef.current = null;
+          }
+          setStatusText('Could not connect. This network may require TURN relay.');
+        } else if (pc.connectionState === 'connecting' && callAcceptedRef.current) {
           setStatusText('Connecting media...');
         } else if (pc.connectionState === 'disconnected') {
-          setStatusText('Connection interrupted. Trying to reconnect…');
+          if (callAcceptedRef.current) {
+            setStatusText('Connection interrupted. Trying to reconnect…');
+          }
         }
       };
       pc.oniceconnectionstatechange = () => {
-        if (pc.iceConnectionState === 'failed') {
-          setStatusText('Network path failed. A TURN relay may be needed.');
+        if (callAcceptedRef.current && pc.iceConnectionState === 'failed') {
+          if (mediaConnectionTimerRef.current) {
+            clearTimeout(mediaConnectionTimerRef.current);
+            mediaConnectionTimerRef.current = null;
+          }
+          setStatusText('Network path failed. This network may require TURN relay.');
         }
       };
 
@@ -254,7 +281,7 @@ export default function CallModal({
       }
 
       setLocalStream(stream);
-      await refreshAudioOutputDevices();
+      refreshAudioOutputDevices();
 
       if (localVideoRef.current && stream.getVideoTracks().length > 0) {
         localVideoRef.current.srcObject = stream;
@@ -322,7 +349,13 @@ export default function CallModal({
       if (pc && pc.signalingState !== 'stable') {
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(answer));
+          callAcceptedRef.current = true;
           setStatusText('Connecting media...');
+          mediaConnectionTimerRef.current = setTimeout(() => {
+            if (peerConnectionRef.current?.connectionState !== 'connected') {
+              setStatusText('Still connecting. This network may require TURN relay.');
+            }
+          }, 20000);
 
           // Process queued ICE candidates
           while (pendingCandidatesRef.current.length > 0) {
@@ -420,7 +453,12 @@ export default function CallModal({
 
   // Receiver: Accept incoming call
   const handleAcceptCall = async () => {
+    if (isAcceptingCallRef.current) return;
+    isAcceptingCallRef.current = true;
+    callAcceptedRef.current = true;
     sounds.stopAll();
+    setCallMode('connecting');
+    setStatusText('Preparing call...');
     const result = await initPeerConnection(callState.callType);
     if (!result) return;
     const { pc } = result;
@@ -445,6 +483,11 @@ export default function CallModal({
       flushLocalCandidates();
 
       setStatusText('Connecting media...');
+      mediaConnectionTimerRef.current = setTimeout(() => {
+        if (peerConnectionRef.current?.connectionState !== 'connected') {
+          setStatusText('Still connecting. This network may require TURN relay.');
+        }
+      }, 20000);
     } catch (err) {
       console.error('Accept call error:', err);
       handleEndCall();

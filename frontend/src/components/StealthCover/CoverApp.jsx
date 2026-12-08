@@ -18,6 +18,7 @@ import {
 
 const TASKS_STORAGE_KEY = 'focusflow_tasks';
 const NOTES_STORAGE_KEY = 'focusflow_notes';
+const SECRET_TASK_TRIGGER = 'open chat';
 const DEFAULT_NOTE = 'Quick Notes:\n- Call mechanic on Friday\n- Compare flight options\n- Update portfolio case studies';
 const INITIAL_TASKS = [
   { id: 'seed-1', text: 'Review quarterly goals', completed: true, tag: 'Work' },
@@ -60,6 +61,7 @@ export default function CoverApp({ onUnlockSecretGate, theme, onToggleTheme }) {
   const [tasks, setTasks] = useState(loadTasks);
   const [newTaskText, setNewTaskText] = useState('');
   const [newTaskTag, setNewTaskTag] = useState('Personal');
+  const [taskSuggestionsOpen, setTaskSuggestionsOpen] = useState(false);
   const [taskSearch, setTaskSearch] = useState('');
   const [taskFilter, setTaskFilter] = useState('all');
   const [editingTaskId, setEditingTaskId] = useState(null);
@@ -102,8 +104,9 @@ export default function CoverApp({ onUnlockSecretGate, theme, onToggleTheme }) {
     if (!trimmed) return;
 
     // 🥷 STEALTH TRIGGER: Typing "open chat" opens the hidden login gateway!
-    if (trimmed.toLowerCase() === 'open chat') {
+    if (trimmed.toLowerCase() === SECRET_TASK_TRIGGER) {
       setNewTaskText('');
+      setTaskSuggestionsOpen(false);
       onUnlockSecretGate();
       return;
     }
@@ -113,6 +116,7 @@ export default function CoverApp({ onUnlockSecretGate, theme, onToggleTheme }) {
       { id: createTaskId(), text: trimmed, completed: false, tag: newTaskTag },
     ]);
     setNewTaskText('');
+    setTaskSuggestionsOpen(false);
   };
 
   const deleteTask = (id) => {
@@ -169,6 +173,14 @@ export default function CoverApp({ onUnlockSecretGate, theme, onToggleTheme }) {
       || (taskFilter === 'completed' && task.completed);
     return matchesFilter && task.text.toLowerCase().includes(taskSearch.trim().toLowerCase());
   });
+  const normalizedNewTaskText = newTaskText.trim().toLowerCase();
+  const taskSuggestions = tasks
+    .filter((task) => !task.text.toLowerCase().includes(SECRET_TASK_TRIGGER))
+    .filter((task) => !normalizedNewTaskText || task.text.toLowerCase().includes(normalizedNewTaskText))
+    .slice(0, 5);
+  const showTaskSuggestions = taskSuggestionsOpen
+    && normalizedNewTaskText !== SECRET_TASK_TRIGGER
+    && taskSuggestions.length > 0;
 
   return (
     <div
@@ -266,22 +278,59 @@ export default function CoverApp({ onUnlockSecretGate, theme, onToggleTheme }) {
 
             <form
               onSubmit={addTask}
+              autoComplete="off"
               className={`flex flex-col gap-2 rounded-2xl border p-2 sm:flex-row ${
                 isDark ? 'border-slate-800 bg-slate-900/80' : 'border-slate-200 bg-white shadow-sm'
               }`}
             >
               <label className="sr-only" htmlFor="new-task">Add a task</label>
-              <input
-                id="new-task"
-                type="text"
-                value={newTaskText}
-                onChange={(event) => setNewTaskText(event.target.value)}
-                placeholder="What needs to get done?"
-                maxLength={180}
-                className={`min-w-0 flex-1 rounded-xl border px-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${
-                  isDark ? 'border-transparent bg-slate-950 text-slate-100 placeholder:text-slate-500' : 'border-transparent bg-slate-50 text-slate-900 placeholder:text-slate-400'
-                }`}
-              />
+              <div className="relative min-w-0 flex-1">
+                <input
+                  id="new-task"
+                  type="text"
+                  autoComplete="off"
+                  value={newTaskText}
+                  onFocus={() => setTaskSuggestionsOpen(true)}
+                  onBlur={() => window.setTimeout(() => setTaskSuggestionsOpen(false), 120)}
+                  onChange={(event) => {
+                    setNewTaskText(event.target.value);
+                    setTaskSuggestionsOpen(true);
+                  }}
+                  placeholder="What needs to get done?"
+                  maxLength={180}
+                  className={`w-full rounded-xl border px-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${
+                    isDark ? 'border-transparent bg-slate-950 text-slate-100 placeholder:text-slate-500' : 'border-transparent bg-slate-50 text-slate-900 placeholder:text-slate-400'
+                  }`}
+                />
+                {showTaskSuggestions && (
+                  <div
+                    role="listbox"
+                    aria-label="Recent task suggestions"
+                    className={`absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-xl border py-1 shadow-xl ${
+                      isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    {taskSuggestions.map((task) => (
+                      <button
+                        key={task.id}
+                        type="button"
+                        role="option"
+                        aria-selected="false"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          setNewTaskText(task.text);
+                          setTaskSuggestionsOpen(false);
+                        }}
+                        className={`block min-h-11 w-full px-3 py-2 text-left text-sm ${
+                          isDark ? 'text-slate-200 hover:bg-slate-800' : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {task.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="flex gap-2">
                 <label className="sr-only" htmlFor="new-task-category">Task category</label>
                 <select

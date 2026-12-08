@@ -146,6 +146,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [callHistoryOpen, setCallHistoryOpen] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState(null);
+  const [lightboxMediaType, setLightboxMediaType] = useState('image');
   const [isLightboxViewOnce, setIsLightboxViewOnce] = useState(false);
   useEffect(() => () => {
     if (lightboxImageUrl?.startsWith('blob:')) URL.revokeObjectURL(lightboxImageUrl);
@@ -831,7 +832,11 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     }
   }, []);
 
-  const handleImageClick = useCallback((url) => setLightboxImageUrl(url), []);
+  const handleImageClick = useCallback((url, mediaType = 'image') => {
+    setLightboxMediaType(mediaType);
+    setIsLightboxViewOnce(false);
+    setLightboxImageUrl(url);
+  }, []);
   const handleOpenViewOnce = useCallback(async (message) => {
     try {
       const result = await apiViewOnceMedia(message._id);
@@ -846,6 +851,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       setMessages(markOpened);
       setSearchResults((items) => items ? markOpened(items) : items);
       getSocket()?.emit('view_once_opened', { messageId: message._id });
+      setLightboxMediaType('image');
       setIsLightboxViewOnce(true);
       setLightboxImageUrl(result.mediaUrl);
     } catch (error) {
@@ -982,9 +988,11 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       <ImageLightboxModal
         imageUrl={lightboxImageUrl}
         allowDownload={!isLightboxViewOnce}
+        allowCrop={!isLightboxViewOnce && lightboxMediaType === 'image'}
         onClose={() => {
           setLightboxImageUrl(null);
           setIsLightboxViewOnce(false);
+          setLightboxMediaType('image');
         }}
       />
 

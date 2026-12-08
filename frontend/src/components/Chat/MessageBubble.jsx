@@ -792,7 +792,7 @@ function MessageBubble({
                 <img
                   src={message.mediaUrl}
                   alt={message.type === 'gif' ? 'Animated GIF' : isOwn ? 'Photo you shared' : 'Photo shared by your partner'}
-                  onClick={() => onImageClick && onImageClick(message.mediaUrl)}
+                  onClick={() => onImageClick && onImageClick(message.mediaUrl, message.type)}
                   className="max-h-72 w-full cursor-pointer rounded-xl object-cover transition-opacity hover:opacity-95"
                   loading="lazy"
                   decoding="async"

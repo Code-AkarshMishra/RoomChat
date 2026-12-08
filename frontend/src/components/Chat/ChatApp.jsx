@@ -21,6 +21,18 @@ import {
 import { initSocket, getSocket, disconnectSocket } from '../../services/socket';
 import { showMessageNotification, subscribeToPush, unsubscribeFromPush } from '../../utils/pushNotifications';
 
+const MESSAGE_PAGE_SIZE = 50;
+
+const mergeMessagePages = (olderMessages, currentMessages) => {
+  const seen = new Set();
+  return [...olderMessages, ...currentMessages].filter((message) => {
+    const keys = [message.clientTempId, message._id].filter(Boolean);
+    if (keys.some((key) => seen.has(key))) return false;
+    keys.forEach((key) => seen.add(key));
+    return true;
+  });
+};
+
 export default function ChatApp({ sessionUser, initialPartner, onPanicExit, theme, onToggleTheme }) {
   const [currentUser, setCurrentUser] = useState(sessionUser);
   const [partner, setPartner] = useState(initialPartner);
@@ -31,6 +43,12 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const [lastSyncAt, setLastSyncAt] = useState(null);
 
   const [messages, setMessages] = useState([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+  const [historyLoadError, setHistoryLoadError] = useState('');
+  const loadingOlderMessagesRef = useRef(false);
+  const messagesRef = useRef(messages);
+  const hasMoreMessagesRef = useRef(hasMoreMessages);
   const [searchResults, setSearchResults] = useState(null);
   const [replyingTo, setReplyingTo] = useState(null);
 
@@ -46,6 +64,14 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const [notificationPreviewEnabled, setNotificationPreviewEnabled] = useState(() => {
     return localStorage.getItem('roomchat_notification_preview') === 'true';
   });
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    hasMoreMessagesRef.current = hasMoreMessages;
+  }, [hasMoreMessages]);
 
   // WebRTC Call state
   const [callState, setCallState] = useState(null);
@@ -151,9 +177,10 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const msgRes = await apiGetMessages(100);
+        const msgRes = await apiGetMessages(MESSAGE_PAGE_SIZE);
         if (msgRes.success) {
           setMessages(msgRes.messages || []);
+          setHasMoreMessages(Boolean(msgRes.hasMore));
         }
       } catch (err) {
         console.error('Error loading chat history:', err);
@@ -353,7 +380,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   }, []); // ← EMPTY deps: socket connects ONCE, uses refs for fresh data
 
   // Actions
-  const handleSendMessage = (messagePayload) => {
+  const handleSendMessage = useCallback((messagePayload) => {
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
     const optimisticMessage = {
       _id: tempId,
@@ -402,9 +429,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
           : message
       ));
     });
-  };
+  }, [currentUser.userId, partner?.userId]);
 
-  const handleRetryMessage = (message) => {
+  const handleRetryMessage = useCallback((message) => {
     const socket = getSocket();
     if (!socket?.connected) {
       alert('Still offline. Reconnect before retrying this message.');
@@ -438,9 +465,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
           : item
       ));
     });
-  };
+  }, []);
 
-  const handleReplyMessage = (message) => {
+  const handleReplyMessage = useCallback((message) => {
     const senderName = message.sender === currentUser.userId ? 'You' : (partner?.displayName || 'Partner');
     setReplyingTo({
       _id: message._id,
@@ -449,9 +476,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       mediaUrl: message.mediaUrl,
       type: message.type,
     });
-  };
+  }, [currentUser.userId, partner?.displayName]);
 
-  const handleDeleteMessage = async (messageId) => {
+  const handleDeleteMessage = useCallback(async (messageId) => {
     if (!window.confirm('Delete this message for everyone?')) return;
 
     try {
@@ -468,9 +495,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       console.error('Could not delete message:', error);
       alert(error.message || 'Could not delete message.');
     }
-  };
+  }, []);
 
-  const handleEditMessage = async (messageId, text) => {
+  const handleEditMessage = useCallback(async (messageId, text) => {
     try {
       const result = await apiEditMessage(messageId, text);
       const update = (items) => items.map((message) =>
@@ -485,19 +512,22 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       alert(error.message || 'Could not edit message.');
       return false;
     }
-  };
+  }, []);
 
-  const handleReactMessage = async (messageId, emoji) => {
+  const handleReactMessage = useCallback(async (messageId, emoji) => {
     const socket = getSocket();
     if (socket) {
       socket.emit('react_message', { messageId, emoji });
     }
     try {
       await apiReactMessage(messageId, emoji);
-    } catch {}
-  };
+    } catch (error) {
+      console.error('Could not update message reaction:', error);
+      alert('Could not update this reaction. Please try again.');
+    }
+  }, []);
 
-  const handleToggleStarMessage = async (messageId) => {
+  const handleToggleStarMessage = useCallback(async (messageId) => {
     try {
       const result = await apiToggleStarMessage(messageId);
       const update = (items) => items.map((message) =>
@@ -516,9 +546,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       console.error('Could not update starred message:', error);
       alert('Could not update starred message. Please try again.');
     }
-  };
+  }, [currentUser.userId]);
 
-  const handleTogglePinnedMessage = async (messageId) => {
+  const handleTogglePinnedMessage = useCallback(async (messageId) => {
     try {
       const result = await apiTogglePinnedMessage(messageId);
       const update = (items) => items.map((message) => ({
@@ -531,15 +561,17 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       console.error('Could not update pinned message:', error);
       alert('Could not update pinned message. Please try again.');
     }
-  };
+  }, []);
 
-  const handleBurnNoteView = async (messageId) => {
+  const handleBurnNoteView = useCallback(async (messageId) => {
     try {
       await apiBurnNoteAction(messageId, 'view');
-    } catch {}
-  };
+    } catch (error) {
+      console.error('Could not record burn-note view:', error);
+    }
+  }, []);
 
-  const handleCopyMessage = async (message) => {
+  const handleCopyMessage = useCallback(async (message) => {
     const textToCopy = message.text || message.mediaUrl;
     if (!textToCopy) return;
     try {
@@ -561,64 +593,83 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       console.error('Could not copy message:', error);
       alert('Could not copy this message. Check browser clipboard permissions.');
     }
-  };
+  }, []);
 
-  const handleJumpToMessage = async (messageId) => {
+  const handleJumpToMessage = useCallback(async (messageId) => {
     try {
-      const history = await apiGetMessages(1000);
-      if (history.success) {
-        setSearchResults(null);
-        setMessages(history.messages || []);
-        window.setTimeout(() => {
-          const target = document.getElementById(`message-${messageId}`);
-          if (!target) {
-            alert('This message is older than the available history window.');
-            return;
-          }
-          target.scrollIntoView({
-            behavior: 'smooth',
-            block: 'center',
-          });
-        }, 100);
+      setSearchResults(null);
+      let loadedMessages = messagesRef.current;
+      let hasOlderMessages = hasMoreMessagesRef.current;
+
+      while (!loadedMessages.some((message) => message._id === messageId) && hasOlderMessages && loadedMessages.length) {
+        const oldestMessage = loadedMessages[0];
+        const history = await apiGetMessages(MESSAGE_PAGE_SIZE, '', {
+          createdAt: oldestMessage.createdAt,
+          id: oldestMessage._id,
+        });
+        if (!history.success) throw new Error(history.message || 'Could not load older messages.');
+
+        const mergedMessages = mergeMessagePages(history.messages || [], messagesRef.current);
+        hasOlderMessages = Boolean(history.hasMore) && mergedMessages.length > loadedMessages.length;
+        loadedMessages = mergedMessages;
+        messagesRef.current = mergedMessages;
+        hasMoreMessagesRef.current = hasOlderMessages;
+        setMessages(mergedMessages);
+        setHasMoreMessages(hasOlderMessages);
       }
+
+      if (!loadedMessages.some((message) => message._id === messageId)) {
+        alert('This message is no longer available in the conversation.');
+        return;
+      }
+
+      window.setTimeout(() => {
+        document.getElementById(`message-${messageId}`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }, 100);
     } catch (error) {
       console.error('Could not load message history for reply navigation:', error);
       alert('Could not load older messages. Please check your connection and try again.');
     }
-  };
+  }, []);
 
-  const handleSearchMessages = async (query) => {
+  const handleSearchMessages = useCallback(async (query) => {
     if (!query.trim()) {
       setSearchResults(null);
       return;
     }
     try {
       const result = await apiGetMessages(1000, query);
+      if (!result.success) throw new Error(result.message || 'Could not search chat history.');
       setSearchResults(result.messages || []);
     } catch (error) {
       console.error('Could not search chat history:', error);
       alert('Could not search chat history. Please check your connection and try again.');
     }
-  };
+  }, []);
 
-  const handleProfileUpdated = (updatedUser) => {
+  const handleProfileUpdated = useCallback((updatedUser) => {
     setCurrentUser((prev) => ({ ...prev, ...updatedUser }));
     const socket = getSocket();
     if (socket) {
       socket.emit('broadcast_profile_updated', updatedUser);
     }
-  };
+  }, []);
 
-  const handleClearChat = () => {
+  const handleClearChat = useCallback(() => {
     setMessages([]);
+    setHasMoreMessages(false);
+    setSearchResults(null);
     const socket = getSocket();
     if (socket) {
       socket.emit('clear_chat');
     }
-  };
+  }, []);
 
   // Start outgoing call
-  const handleStartCall = (callType) => {
+  const handleStartCall = useCallback((callType) => {
     if (isPartnerPresenceKnown && !isPartnerOnline) {
       alert(`${partner?.displayName || 'Partner'} is currently offline. Calls can only connect when your partner is online.`);
       return;
@@ -631,9 +682,47 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       callerAvatar: partner?.avatarUrl || null,
       callerId: partner?.userId,
     });
-  };
+  }, [isPartnerPresenceKnown, isPartnerOnline, partner]);
 
   const handleCloseCall = useCallback(() => setCallState(null), []);
+
+  const handleLoadOlderMessages = useCallback(async () => {
+    const currentMessages = messagesRef.current;
+    if (loadingOlderMessagesRef.current || !hasMoreMessagesRef.current || !currentMessages.length) return false;
+    loadingOlderMessagesRef.current = true;
+    setIsLoadingOlderMessages(true);
+    setHistoryLoadError('');
+
+    try {
+      const oldestMessage = currentMessages[0];
+      const result = await apiGetMessages(MESSAGE_PAGE_SIZE, '', {
+        createdAt: oldestMessage.createdAt,
+        id: oldestMessage._id,
+      });
+      if (!result.success) throw new Error(result.message || 'Could not load older messages.');
+
+      const olderMessages = result.messages || [];
+      const latestMessages = messagesRef.current;
+      const mergedMessages = mergeMessagePages(olderMessages, latestMessages);
+      const addedMessages = mergedMessages.length - latestMessages.length;
+      const hasOlderMessages = Boolean(result.hasMore) && addedMessages > 0;
+      messagesRef.current = mergedMessages;
+      hasMoreMessagesRef.current = hasOlderMessages;
+      setMessages((currentMessages) => mergeMessagePages(olderMessages, currentMessages));
+      setHasMoreMessages(hasOlderMessages);
+      return addedMessages > 0;
+    } catch (error) {
+      console.error('Could not load older messages:', error);
+      setHistoryLoadError('Could not load older messages. Please try again.');
+      return false;
+    } finally {
+      loadingOlderMessagesRef.current = false;
+      setIsLoadingOlderMessages(false);
+    }
+  }, []);
+
+  const handleImageClick = useCallback((url) => setLightboxImageUrl(url), []);
+  const handleOpenInfo = useCallback((message) => setInfoModalMessage(message), []);
 
   return (
     <div className={`fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden transition-colors ${
@@ -643,6 +732,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       <ChatHeader
         partner={partner}
         isPartnerOnline={isPartnerOnline}
+        isPartnerTyping={isPartnerTyping}
         onStartCall={handleStartCall}
         notificationsEnabled={notificationsEnabled}
         onToggleNotifications={handleToggleNotifications}
@@ -683,13 +773,17 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         onEdit={handleEditMessage}
         onReact={handleReactMessage}
         onBurnNoteView={handleBurnNoteView}
-        onImageClick={(url) => setLightboxImageUrl(url)}
-        onOpenInfo={(msg) => setInfoModalMessage(msg)}
+        onImageClick={handleImageClick}
+        onOpenInfo={handleOpenInfo}
         onCopy={handleCopyMessage}
         onJumpToMessage={handleJumpToMessage}
         onRetry={handleRetryMessage}
         onToggleStar={handleToggleStarMessage}
         onTogglePin={handleTogglePinnedMessage}
+        hasMoreMessages={hasMoreMessages}
+        isLoadingOlderMessages={isLoadingOlderMessages}
+        historyLoadError={historyLoadError}
+        onLoadOlderMessages={handleLoadOlderMessages}
       />
 
       {/* Fixed Bottom Message Input Toolbar */}

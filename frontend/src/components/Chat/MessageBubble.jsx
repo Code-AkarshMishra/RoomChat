@@ -14,12 +14,33 @@ import {
   Copy,
   Star,
   Pin,
-  Edit2
+  Edit2,
+  MoreHorizontal,
 } from 'lucide-react';
 
 const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 
-export default function MessageBubble({
+const renderTextWithLinks = (text) => text.split(/(https?:\/\/[^\s]+)/gi).map((part, index) => {
+  if (!/^https?:\/\//i.test(part)) return part;
+  const trailingPunctuation = part.match(/[),.!?;:]+$/)?.[0] || '';
+  const href = part.slice(0, part.length - trailingPunctuation.length);
+  try {
+    const url = new URL(href);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return part;
+  } catch {
+    return part;
+  }
+  return (
+    <React.Fragment key={`${index}-${href}`}>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2 decoration-white/40 hover:decoration-current">
+        {href}
+      </a>
+      {trailingPunctuation}
+    </React.Fragment>
+  );
+});
+
+function MessageBubble({
   message,
   isOwn,
   theme,
@@ -37,15 +58,21 @@ export default function MessageBubble({
   onTogglePin,
   currentUserId,
   isHighlighted = false,
+  isGroupedWithPrevious = false,
+  isGroupedWithNext = false,
 }) {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const [audioPlaybackRate, setAudioPlaybackRate] = useState(1);
   const [audioPlaybackError, setAudioPlaybackError] = useState(false);
   const [showReactPicker, setShowReactPicker] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(message.text || '');
   const audioRef = useRef(null);
+  const actionMenuRef = useRef(null);
+  const longPressTimerRef = useRef(null);
+  const longPressTriggeredRef = useRef(false);
 
   // Swipe to reply states
   const [swipeOffset, setSwipeOffset] = useState(0);
@@ -58,10 +85,6 @@ export default function MessageBubble({
   const [isIncinerated, setIsIncinerated] = useState(message.isBurned || false);
 
   const isDark = theme === 'dark';
-  const actionButtonClass = isDark
-    ? 'bg-[#1e1948]/80 hover:bg-[#28225e] text-violet-300'
-    : 'bg-white hover:bg-violet-50 text-violet-600 border border-slate-200';
-
   // --- SWIPE TO REPLY HANDLERS (Mobile touch swipe) ---
   const handleTouchStart = (e) => {
     touchStartRef.current = {
@@ -69,6 +92,14 @@ export default function MessageBubble({
       y: e.touches[0].clientY,
     };
     isSwipingRef.current = false;
+    longPressTriggeredRef.current = false;
+    if (e.target.closest('button, input, video, audio, a, select')) return;
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setShowActions(true);
+      if (navigator.vibrate) navigator.vibrate(18);
+    }, 500);
   };
 
   const handleTouchMove = (e) => {
@@ -76,6 +107,11 @@ export default function MessageBubble({
     const currentY = e.touches[0].clientY;
     const deltaX = currentX - touchStartRef.current.x;
     const deltaY = currentY - touchStartRef.current.y;
+    if (Math.abs(deltaX) > 8 || Math.abs(deltaY) > 8) {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    }
+
+    if (longPressTriggeredRef.current) return;
 
     // Check if primarily horizontal right-swipe
     if (!isSwipingRef.current) {
@@ -95,6 +131,7 @@ export default function MessageBubble({
   };
 
   const handleTouchEnd = () => {
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
     if (swipeOffset >= 42) {
       if (navigator.vibrate) navigator.vibrate(25);
       onReply(message);
@@ -102,6 +139,22 @@ export default function MessageBubble({
     setSwipeOffset(0);
     isSwipingRef.current = false;
   };
+
+  useEffect(() => {
+    if (!showActions) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!actionMenuRef.current?.contains(event.target)) {
+        setShowActions(false);
+        setShowReactPicker(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, [showActions]);
+
+  useEffect(() => () => {
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+  }, []);
 
   const toggleAudio = async () => {
     if (!audioRef.current) return;
@@ -192,6 +245,16 @@ export default function MessageBubble({
     }
   };
 
+  const actionItemClass = `flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${
+    isDark ? 'text-violet-100 hover:bg-white/10' : 'text-slate-700 hover:bg-violet-50'
+  }`;
+
+  const finishAction = (action) => {
+    action?.();
+    setShowActions(false);
+    setShowReactPicker(false);
+  };
+
   if (message.isDeleted) {
     return (
       <div className={`flex flex-col mb-2 ${isOwn ? 'items-end' : 'items-start'}`}>
@@ -207,10 +270,17 @@ export default function MessageBubble({
   return (
     <div
       id={`message-${message._id}`}
-      className={`flex flex-col mb-2.5 group relative ${isOwn ? 'items-end' : 'items-start'} touch-pan-y`}
+      className={`group relative flex flex-col ${isGroupedWithNext ? 'mb-0.5' : 'mb-3'} ${
+        isOwn ? 'items-end' : 'items-start'
+      } touch-pan-y`}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setShowActions(true);
+      }}
     >
       {/* Swipe Reply indicator behind bubble on swipe right */}
       {swipeOffset > 0 && (
@@ -224,117 +294,108 @@ export default function MessageBubble({
         </div>
       )}
 
-      {/* Floating Action Bar on hover/focus */}
-      <div className={`flex items-center gap-1 mb-1 transition-opacity opacity-100 sm:opacity-0 sm:group-hover:opacity-100 ${isOwn ? 'justify-end' : 'justify-start'}`}>
-        {/* React Trigger */}
-        <div className="relative">
-          <button
-            onClick={() => setShowReactPicker(!showReactPicker)}
-            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-            title="React"
-          >
-            <Smile className="w-3.5 h-3.5" />
-          </button>
-
-          {showReactPicker && (
-            <div className={`absolute bottom-full mb-1 ${isOwn ? 'right-0' : 'left-0'} flex items-center gap-1 p-1.5 rounded-full border shadow-xl z-30 animate-fade-in ${
-              isDark ? 'bg-[#17133b] border-violet-500/30' : 'bg-white border-slate-200'
-            }`}>
-              {REACTION_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  onClick={() => {
-                    onReact(message._id, emoji);
-                    setShowReactPicker(false);
-                  }}
-                  className="hover:scale-125 transition-transform text-base px-1"
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Reply Trigger */}
-        <button
-          onClick={() => onReply(message)}
-          className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-          title="Reply"
-          aria-label="Reply to message"
-        >
-          <CornerUpLeft className="w-3.5 h-3.5" />
-        </button>
-
-        {isOwn && message.type === 'text' && !message.isBurnNote && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditText(message.text || '');
-              setIsEditing(true);
-            }}
-            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-            title="Edit message (available for 15 minutes)"
-            aria-label="Edit message"
-          >
-            <Edit2 className="w-3.5 h-3.5" />
-          </button>
-        )}
-
-        {(message.text || message.mediaUrl) && (
-          <button
-            type="button"
-            onClick={() => onCopy?.(message)}
-            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-            title="Copy message"
-            aria-label="Copy message"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
-        )}
-
+      <div
+        ref={actionMenuRef}
+        className={`absolute -top-9 z-20 ${isOwn ? 'right-0' : 'left-0'} transition-opacity ${
+          showActions
+            ? 'pointer-events-auto opacity-100'
+            : 'pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 sm:pointer-events-auto sm:group-hover:opacity-100'
+        }`}
+      >
         <button
           type="button"
-          onClick={() => onToggleStar?.(message._id)}
-          className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-          title={message.starredBy?.includes(currentUserId) ? 'Remove star' : 'Star message'}
-          aria-label={message.starredBy?.includes(currentUserId) ? 'Remove star from message' : 'Star message'}
+          onClick={() => setShowActions((open) => !open)}
+          className={`flex h-8 w-8 items-center justify-center rounded-full border shadow-sm ${
+            isDark ? 'border-violet-500/20 bg-[#17133b] text-violet-200' : 'border-slate-200 bg-white text-slate-600'
+          }`}
+          aria-label="Message actions"
+          aria-haspopup="menu"
+          aria-expanded={showActions}
         >
-          <Star className={`w-3.5 h-3.5 ${message.starredBy?.includes(currentUserId) ? 'fill-amber-400 text-amber-400' : ''}`} />
+          <MoreHorizontal className="h-4 w-4" />
         </button>
-
-        <button
-          type="button"
-          onClick={() => onTogglePin?.(message._id)}
-          className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-          title={message.isPinned ? 'Unpin message' : 'Pin message'}
-          aria-label={message.isPinned ? 'Unpin message' : 'Pin message'}
-        >
-          <Pin className={`w-3.5 h-3.5 ${message.isPinned ? 'fill-current' : ''}`} />
-        </button>
-
-        {/* Message Info */}
-        {isOwn && onOpenInfo && (
-          <button
-            onClick={() => onOpenInfo(message)}
-            className={`p-1 rounded-full transition-colors ${actionButtonClass}`}
-            title="Message Info"
+        {showActions && (
+          <div
+            role="menu"
+            className={`absolute top-full mt-1 w-52 rounded-xl border p-1.5 shadow-xl ${
+              isOwn ? 'right-0' : 'left-0'
+            } ${isDark ? 'border-violet-500/20 bg-[#17133b]' : 'border-slate-200 bg-white'}`}
           >
-            <Info className="w-3.5 h-3.5" />
-          </button>
-        )}
-
-        {/* Delete Message */}
-        {isOwn && (
-          <button
-            onClick={() => onDelete(message._id)}
-            className={`p-1 rounded-full transition-colors ${
-              isDark ? 'bg-[#1e1948]/80 hover:bg-rose-900/60 text-violet-300 hover:text-rose-400' : 'bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-500 border border-slate-200'
-            }`}
-            title="Delete message"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+            <button type="button" role="menuitem" onClick={() => finishAction(() => onReply?.(message))} className={actionItemClass}>
+              <CornerUpLeft className="h-4 w-4" /> Reply
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => setShowReactPicker((open) => !open)}
+              className={actionItemClass}
+              aria-expanded={showReactPicker}
+            >
+              <Smile className="h-4 w-4" /> React
+            </button>
+            {showReactPicker && (
+              <div className="grid grid-cols-6 gap-1 px-2 pb-2">
+                {REACTION_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => finishAction(() => onReact?.(message._id, emoji))}
+                    className="flex h-8 items-center justify-center rounded-md text-lg hover:bg-violet-100"
+                    aria-label={`React with ${emoji}`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+            {(message.text || message.mediaUrl) && (
+              <button type="button" role="menuitem" onClick={() => finishAction(() => onCopy?.(message))} className={actionItemClass}>
+                <Copy className="h-4 w-4" /> Copy
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => finishAction(() => onToggleStar?.(message._id))}
+              className={actionItemClass}
+            >
+              <Star className={`h-4 w-4 ${message.starredBy?.includes(currentUserId) ? 'fill-amber-400 text-amber-400' : ''}`} />
+              {message.starredBy?.includes(currentUserId) ? 'Remove star' : 'Star message'}
+            </button>
+            <button type="button" role="menuitem" onClick={() => finishAction(() => onTogglePin?.(message._id))} className={actionItemClass}>
+              <Pin className={`h-4 w-4 ${message.isPinned ? 'fill-current' : ''}`} />
+              {message.isPinned ? 'Unpin message' : 'Pin message'}
+            </button>
+            {isOwn && message.type === 'text' && !message.isBurnNote && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setEditText(message.text || '');
+                  setIsEditing(true);
+                  setShowActions(false);
+                }}
+                className={actionItemClass}
+              >
+                <Edit2 className="h-4 w-4" /> Edit message
+              </button>
+            )}
+            {isOwn && onOpenInfo && (
+              <button type="button" role="menuitem" onClick={() => finishAction(() => onOpenInfo(message))} className={actionItemClass}>
+                <Info className="h-4 w-4" /> Message info
+              </button>
+            )}
+            {isOwn && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => finishAction(() => onDelete?.(message._id))}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
+              >
+                <Trash2 className="h-4 w-4" /> Delete message
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -344,14 +405,20 @@ export default function MessageBubble({
           transform: `translateX(${swipeOffset}px)`,
           transition: swipeOffset === 0 ? 'transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1)' : 'none',
         }}
-        className={`max-w-[85%] sm:max-w-[72%] rounded-2xl p-3 shadow-md transition-shadow relative ${
+        className={`relative max-w-[88%] rounded-2xl p-3 shadow-sm transition-shadow sm:max-w-[70%] xl:max-w-[64%] ${
           isHighlighted ? 'ring-2 ring-violet-400 ring-offset-2 ring-offset-transparent' : ''
         } ${
           isOwn
-            ? 'bg-gradient-to-tr from-indigo-700 via-indigo-600 to-violet-600 text-white rounded-br-xs border border-violet-400/25 shadow-indigo-950/40'
+            ? isDark
+              ? 'rounded-br-sm border border-violet-400/15 bg-[#5b4acb] text-white shadow-violet-950/20'
+              : 'rounded-br-sm border border-violet-600/10 bg-violet-600 text-white shadow-violet-600/10'
             : isDark
-              ? 'bg-[#181438]/95 text-slate-100 rounded-bl-xs border border-violet-500/25 shadow-violet-950/40 backdrop-blur-sm'
-              : 'bg-white text-slate-800 rounded-bl-xs border border-slate-200 shadow-slate-300/50'
+              ? 'rounded-bl-sm border border-violet-500/15 bg-[#19162f] text-slate-100 shadow-black/10'
+              : 'rounded-bl-sm border border-slate-200 bg-white text-slate-800 shadow-slate-900/5'
+        } ${
+          isGroupedWithPrevious ? (isOwn ? 'rounded-tr-md' : 'rounded-tl-md') : ''
+        } ${
+          isGroupedWithNext ? (isOwn ? 'rounded-br-md' : 'rounded-bl-md') : ''
         }`}
       >
         {/* Quoted Reply Header */}
@@ -439,13 +506,14 @@ export default function MessageBubble({
           <>
             {/* Image media with save-to-gallery */}
             {message.type === 'image' && message.mediaUrl && (
-              <div className="mb-2 rounded-xl overflow-hidden relative group/img">
+              <div className="group/img relative mb-2 overflow-hidden rounded-xl">
                 <img
                   src={message.mediaUrl}
-                  alt="Shared"
+                  alt={isOwn ? 'Photo you shared' : 'Photo shared by your partner'}
                   onClick={() => onImageClick && onImageClick(message.mediaUrl)}
-                  className="max-h-72 w-auto object-cover rounded-xl cursor-pointer hover:opacity-95 transition-opacity"
+                  className="max-h-72 w-full cursor-pointer rounded-xl object-cover transition-opacity hover:opacity-95"
                   loading="lazy"
+                  decoding="async"
                 />
                 <button
                   type="button"
@@ -461,8 +529,8 @@ export default function MessageBubble({
 
             {/* Video media with save-to-gallery */}
             {message.type === 'video' && message.mediaUrl && (
-              <div className="mb-2 rounded-xl overflow-hidden max-h-72 relative">
-                <video src={message.mediaUrl} controls className="w-full rounded-xl max-h-72 bg-black" />
+              <div className="relative mb-2 max-h-72 overflow-hidden rounded-xl">
+                <video src={message.mediaUrl} controls preload="metadata" className="max-h-72 w-full rounded-xl bg-black" />
                 <button
                   type="button"
                   onClick={(e) => handleSaveToDevice(e, message.mediaUrl, `video_${Date.now()}.mp4`)}
@@ -476,13 +544,14 @@ export default function MessageBubble({
 
             {/* Voice Note with waveform & Save to Device */}
             {message.type === 'audio' && message.mediaUrl && (
-              <div className="flex items-center gap-2.5 py-1 min-w-[210px]">
+              <div className="flex w-full min-w-0 items-center gap-2 py-1">
                 <audio
                   ref={audioRef}
                   src={message.mediaUrl}
                   onTimeUpdate={handleAudioTimeUpdate}
                   onEnded={handleAudioEnded}
                   className="hidden"
+                  preload="none"
                 />
                 <button
                   onClick={toggleAudio}
@@ -559,8 +628,8 @@ export default function MessageBubble({
 
             {/* Message Text */}
             {message.text && (
-              <p className={`text-sm leading-relaxed whitespace-pre-wrap break-words select-text ${isOwn || isDark ? 'text-slate-50' : 'text-slate-800'}`}>
-                {message.text}
+              <p className="select-text whitespace-pre-wrap break-words text-[15px] leading-6 [overflow-wrap:anywhere]">
+                {renderTextWithLinks(message.text)}
               </p>
             )}
           </>
@@ -569,7 +638,7 @@ export default function MessageBubble({
         )}
 
         {/* Footer: Time & Status Ticks */}
-        <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] opacity-80 select-none">
+        <div className="mt-1 flex select-none items-center justify-end gap-1.5 text-[10px] opacity-80">
           {isOwn && message.sendState === 'sending' && (
             <span className="text-violet-200/80" role="status">Sending…</span>
           )}
@@ -588,19 +657,11 @@ export default function MessageBubble({
             {formatTime(message.createdAt)}
           </span>
           {isOwn && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (onOpenInfo) onOpenInfo(message);
-              }}
-              className="cursor-pointer hover:scale-115 transition-transform ml-0.5"
-              title="Click for message info"
-            >
+            <span className="ml-0.5" title={`Message ${message.status || 'sent'}`}>
               {message.status === 'sent' && <Check className="w-3.5 h-3.5 text-violet-300/60" />}
               {message.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5 text-violet-300/80" />}
               {message.status === 'read' && <CheckCheck className="w-3.5 h-3.5 text-cyan-400 font-bold drop-shadow-[0_0_3px_#22d3ee]" />}
-            </button>
+            </span>
           )}
         </div>
       </div>
@@ -627,3 +688,5 @@ export default function MessageBubble({
     </div>
   );
 }
+
+export default React.memo(MessageBubble);

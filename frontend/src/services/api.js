@@ -68,9 +68,13 @@ export const apiUpdateProfile = async (profileData) => {
 };
 
 // 4. Fetch Messages
-export const apiGetMessages = async (limit = 100, search = '') => {
+export const apiGetMessages = async (limit = 100, search = '', before = null) => {
   const params = new URLSearchParams({ limit: String(limit) });
   if (search.trim()) params.set('search', search.trim());
+  if (before?.createdAt && before?.id) {
+    params.set('before', before.createdAt);
+    params.set('beforeId', before.id);
+  }
   return request(`/api/chat/messages?${params.toString()}`);
 };
 

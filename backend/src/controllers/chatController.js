@@ -14,48 +14,72 @@ const getMessages = async (req, res) => {
     const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 1000) : 100;
     const searchTerm = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
     const escapedSearchTerm = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const conversationFilter = {
-      $or: [
-        { sender: userId, receiver: partnerId },
-        { sender: partnerId, receiver: userId },
-      ],
-    };
-    const messageFilter = escapedSearchTerm
-      ? {
-          $and: [
-            conversationFilter,
-            {
-              $or: [
-                { text: { $regex: escapedSearchTerm, $options: 'i' } },
-                { mediaUrl: { $regex: escapedSearchTerm, $options: 'i' } },
-              ],
-            },
-          ],
-        }
-      : conversationFilter;
-
-    let messages = [];
-    if (mongoose.connection.readyState === 1) {
-      try {
-        messages = await Message.find(messageFilter)
-          .sort({ createdAt: -1 })
-          .limit(limit)
-          .lean();
-
-        messages = messages.reverse();
-      } catch (err) {
-        messages = [];
-      }
+    const hasCursor = req.query.before !== undefined || req.query.beforeId !== undefined;
+    const beforeDate = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
+    const beforeId = typeof req.query.beforeId === 'string' ? req.query.beforeId : '';
+    if (hasCursor && (!beforeDate || Number.isNaN(beforeDate.getTime()) || !beforeId || beforeId.length > 80)) {
+      return res.status(400).json({ success: false, message: 'A valid message cursor is required.' });
     }
 
-    if (mongoose.connection.readyState !== 1) {
-      messages = memoryStore.messages
+    const filters = [
+      {
+        $or: [
+          { sender: userId, receiver: partnerId },
+          { sender: partnerId, receiver: userId },
+        ],
+      },
+    ];
+    if (escapedSearchTerm) {
+      filters.push({
+        $or: [
+          { text: { $regex: escapedSearchTerm, $options: 'i' } },
+          { mediaUrl: { $regex: escapedSearchTerm, $options: 'i' } },
+        ],
+      });
+    }
+    if (hasCursor) {
+      filters.push({
+        $or: [
+          { createdAt: { $lt: beforeDate } },
+          { createdAt: beforeDate, _id: { $lt: beforeId } },
+        ],
+      });
+    }
+    const messageFilter = filters.length > 1 ? { $and: filters } : filters[0];
+
+    let messages = [];
+    let hasMore = false;
+    if (mongoose.connection.readyState === 1) {
+      if (hasCursor && !mongoose.Types.ObjectId.isValid(beforeId)) {
+        return res.status(400).json({ success: false, message: 'The message cursor ID is invalid.' });
+      }
+      const page = await Message.find(messageFilter)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit + 1)
+        .lean();
+      hasMore = page.length > limit;
+      messages = page.slice(0, limit).reverse();
+    } else {
+      const allMatches = memoryStore.messages
         .filter((message) =>
           (message.sender === userId && message.receiver === partnerId)
           || (message.sender === partnerId && message.receiver === userId)
         )
         .filter((message) => !escapedSearchTerm || new RegExp(escapedSearchTerm, 'i').test(message.text || ''))
-        .slice(-limit);
+        .filter((message) => {
+          if (!hasCursor) return true;
+          const createdAt = new Date(message.createdAt).getTime();
+          const cursorTime = beforeDate.getTime();
+          return createdAt < cursorTime
+            || (createdAt === cursorTime && String(message._id).localeCompare(beforeId) < 0);
+        })
+        .sort((left, right) => {
+          const timeDifference = new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime();
+          return timeDifference || String(right._id).localeCompare(String(left._id));
+        });
+      const page = allMatches.slice(0, limit + 1);
+      hasMore = page.length > limit;
+      messages = page.slice(0, limit).reverse();
     }
 
     // Auto mark received messages as delivered/read
@@ -92,6 +116,7 @@ const getMessages = async (req, res) => {
     return res.json({
       success: true,
       messages: safeMessages,
+      hasMore,
     });
   } catch (error) {
     console.error('getMessages error:', error);

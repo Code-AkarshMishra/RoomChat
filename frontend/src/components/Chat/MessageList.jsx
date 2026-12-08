@@ -1,8 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import MessageBubble from './MessageBubble';
 import { WALLPAPERS } from '../../utils/wallpapers';
 
-export default function MessageList({
+const areSameMessageGroup = (first, second) => {
+  if (!first || !second || first.sender !== second.sender) return false;
+  const firstTime = new Date(first.createdAt).getTime();
+  const secondTime = new Date(second.createdAt).getTime();
+  return Number.isFinite(firstTime) && Number.isFinite(secondTime) && secondTime - firstTime < 2 * 60 * 1000;
+};
+
+function MessageList({
   messages,
   searchResults,
   pinnedMessage,
@@ -23,12 +30,19 @@ export default function MessageList({
   onRetry,
   onToggleStar,
   onTogglePin,
+  hasMoreMessages,
+  isLoadingOlderMessages,
+  historyLoadError,
+  onLoadOlderMessages,
 }) {
   const bottomRef = useRef(null);
   const containerRef = useRef(null);
   const displayedMessages = searchResults ?? messages;
+  const firstMessageId = messages[0]?._id;
   const shouldStickToBottomRef = useRef(true);
   const previousMessageCountRef = useRef(messages.length);
+  const pendingPrependRef = useRef(null);
+  const loadingOlderRef = useRef(false);
   const [newMessageCount, setNewMessageCount] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState(null);
   const isSecureTransport = window.location.protocol === 'https:';
@@ -55,6 +69,18 @@ export default function MessageList({
     });
   };
 
+  useLayoutEffect(() => {
+    const snapshot = pendingPrependRef.current;
+    const container = containerRef.current;
+    if (!snapshot || !container) return;
+    if (messages.length > snapshot.messageCount && messages[0]?._id !== snapshot.firstMessageId) {
+      container.scrollTop = snapshot.scrollTop + (container.scrollHeight - snapshot.scrollHeight);
+      shouldStickToBottomRef.current = false;
+      previousMessageCountRef.current = messages.length;
+      pendingPrependRef.current = null;
+    }
+  }, [messages]);
+
   useEffect(() => {
     const newMessages = messages.slice(previousMessageCountRef.current);
     previousMessageCountRef.current = messages.length;
@@ -70,12 +96,39 @@ export default function MessageList({
     }
   }, [messages, isPartnerTyping, currentUser?.userId]);
 
+  const loadOlderMessages = useCallback(async () => {
+    const container = containerRef.current;
+    if (
+      !container
+      || searchResults !== null
+      || !hasMoreMessages
+      || isLoadingOlderMessages
+      || loadingOlderRef.current
+      || !onLoadOlderMessages
+    ) return;
+
+    loadingOlderRef.current = true;
+    pendingPrependRef.current = {
+      scrollHeight: container.scrollHeight,
+      scrollTop: container.scrollTop,
+      messageCount: messages.length,
+      firstMessageId,
+    };
+    try {
+      const loaded = await onLoadOlderMessages();
+      if (!loaded) pendingPrependRef.current = null;
+    } finally {
+      loadingOlderRef.current = false;
+    }
+  }, [firstMessageId, hasMoreMessages, isLoadingOlderMessages, messages.length, onLoadOlderMessages, searchResults]);
+
   const handleScroll = () => {
     const container = containerRef.current;
     if (!container) return;
     shouldStickToBottomRef.current =
       container.scrollHeight - container.scrollTop - container.clientHeight < 100;
     if (shouldStickToBottomRef.current) setNewMessageCount(0);
+    if (container.scrollTop < 32) loadOlderMessages();
   };
 
   const jumpToLatest = () => {
@@ -84,7 +137,7 @@ export default function MessageList({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   };
 
-  const jumpToMessage = (messageId) => {
+  const jumpToMessage = useCallback((messageId) => {
     const target = document.getElementById(`message-${messageId}`);
     if (!target) {
       onJumpToMessage?.(messageId);
@@ -93,7 +146,7 @@ export default function MessageList({
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedMessageId(messageId);
     window.setTimeout(() => setHighlightedMessageId(null), 1400);
-  };
+  }, [onJumpToMessage]);
 
   return (
     <div
@@ -104,6 +157,27 @@ export default function MessageList({
         theme === 'dark' ? selectedWp.className : 'bg-slate-100'
       }`}
     >
+      {searchResults === null && (hasMoreMessages || isLoadingOlderMessages) && (
+        <div className="flex justify-center pb-3">
+          <button
+            type="button"
+            onClick={loadOlderMessages}
+            disabled={isLoadingOlderMessages}
+            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
+              theme === 'dark'
+                ? 'border-violet-500/20 bg-[#17133b]/90 text-violet-200 hover:bg-violet-900/60'
+                : 'border-slate-200 bg-white/90 text-slate-600 hover:bg-violet-50'
+            }`}
+          >
+            {isLoadingOlderMessages ? 'Loading earlier messages...' : 'Load earlier messages'}
+          </button>
+        </div>
+      )}
+      {searchResults === null && historyLoadError && (
+        <p role="alert" className={`pb-3 text-center text-xs ${theme === 'dark' ? 'text-rose-300' : 'text-rose-600'}`}>
+          {historyLoadError}
+        </p>
+      )}
       {pinnedMessage && (
         <button
           type="button"
@@ -145,8 +219,12 @@ export default function MessageList({
 
       {displayedMessages.map((msg, index) => {
         const isOwn = msg.sender === currentUser?.userId;
+        const previousMessage = displayedMessages[index - 1];
+        const nextMessage = displayedMessages[index + 1];
+        const isGroupedWithPrevious = areSameMessageGroup(previousMessage, msg);
+        const isGroupedWithNext = areSameMessageGroup(msg, nextMessage);
         const dateKey = getDateKey(msg.createdAt);
-        const previousDateKey = index > 0 ? getDateKey(displayedMessages[index - 1].createdAt) : null;
+        const previousDateKey = previousMessage ? getDateKey(previousMessage.createdAt) : null;
         return (
           <React.Fragment key={msg._id || index}>
             {dateKey && dateKey !== previousDateKey && (
@@ -178,6 +256,8 @@ export default function MessageList({
               onTogglePin={onTogglePin}
               currentUserId={currentUser?.userId}
               isHighlighted={highlightedMessageId === msg._id}
+              isGroupedWithPrevious={isGroupedWithPrevious}
+              isGroupedWithNext={isGroupedWithNext}
             />
           </React.Fragment>
         );
@@ -216,3 +296,5 @@ export default function MessageList({
     </div>
   );
 }
+
+export default React.memo(MessageList);

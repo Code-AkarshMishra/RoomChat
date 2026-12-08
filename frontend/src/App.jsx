@@ -8,7 +8,7 @@ export default function App() {
   const [appMode, setAppMode] = useState('cover'); // 'cover' | 'auth' | 'chat'
   const [sessionUser, setSessionUser] = useState(null);
   const [partnerUser, setPartnerUser] = useState(null);
-  const [theme, setTheme] = useState(() => localStorage.getItem('roomchat_theme') || 'dark'); // 'dark' | 'light'
+  const [theme, setTheme] = useState(() => localStorage.getItem('roomchat_theme') || 'light'); // 'dark' | 'light'
 
   // Apply dark mode class to document
   useEffect(() => {

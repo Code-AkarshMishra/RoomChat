@@ -8,7 +8,8 @@ import {
   Flame, 
   Trash2, 
   X,
-  CornerUpLeft
+  CornerUpLeft,
+  Plus,
 } from 'lucide-react';
 import { apiUploadMedia } from '../../services/api';
 
@@ -28,6 +29,7 @@ export default function MessageInput({
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
+  const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
 
   const fileInputRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -189,7 +191,7 @@ export default function MessageInput({
   };
 
   return (
-    <div style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }} className={`p-2 sm:p-3 border-t z-20 sticky bottom-0 backdrop-blur-md transition-colors select-none ${
+    <div style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }} className={`px-2 pt-2 sm:p-3 border-t z-20 sticky bottom-0 backdrop-blur-md transition-colors select-none ${
       isDark ? 'bg-[#110e2d]/95 border-violet-500/20' : 'bg-white/95 border-slate-200'
     }`}>
       {/* Replying Banner (WhatsApp style floating reply bar) */}
@@ -285,8 +287,9 @@ export default function MessageInput({
             <button
               type="button"
               onClick={onOpenCamera}
-              className={`p-2 sm:p-2.5 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
+              className={`hidden sm:flex h-10 w-10 items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
               title="Camera"
+              aria-label="Open camera"
             >
               <Camera className="w-5 h-5" />
             </button>
@@ -295,8 +298,9 @@ export default function MessageInput({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className={`p-2 sm:p-2.5 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
+              className={`hidden sm:flex h-10 w-10 items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
               title="Photos / Videos"
+              aria-label="Choose photos or videos"
             >
               <ImageIcon className="w-5 h-5" />
             </button>
@@ -305,7 +309,7 @@ export default function MessageInput({
             <button
               type="button"
               onClick={() => setIsBurnNote(!isBurnNote)}
-              className={`p-2 sm:p-2.5 rounded-xl transition-all ${
+              className={`hidden sm:flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
                 isBurnNote
                   ? 'bg-amber-500/25 text-amber-400 border border-amber-500/50 shadow-sm'
                   : isDark
@@ -313,9 +317,55 @@ export default function MessageInput({
                     : 'text-violet-600 hover:text-amber-600 hover:bg-violet-100'
               }`}
               title="Self-Destruct Burn Note"
+              aria-label="Toggle burn-after-reading note"
             >
               <Flame className="w-5 h-5" />
             </button>
+
+            <div className="relative sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowAttachmentMenu((open) => !open)}
+                className={`h-10 w-10 flex items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-white hover:bg-violet-800/30' : 'text-violet-600 hover:text-violet-800 hover:bg-violet-100'}`}
+                title="Attachments and message options"
+                aria-label="Attachments and message options"
+                aria-expanded={showAttachmentMenu}
+                aria-controls="mobile-message-actions"
+              >
+                <Plus className="h-5 w-5" />
+              </button>
+              {showAttachmentMenu && (
+                <div
+                  id="mobile-message-actions"
+                  className={`absolute bottom-full left-0 z-30 mb-2 w-56 rounded-2xl border p-2 shadow-xl ${isDark ? 'border-violet-500/30 bg-[#16123a]' : 'border-slate-200 bg-white'}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => { onOpenCamera(); setShowAttachmentMenu(false); }}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+                  >
+                    <Camera className="h-4 w-4" />
+                    Take a photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { fileInputRef.current?.click(); setShowAttachmentMenu(false); }}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+                  >
+                    <ImageIcon className="h-4 w-4" />
+                    Photos and videos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setIsBurnNote((enabled) => !enabled); setShowAttachmentMenu(false); }}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+                  >
+                    <Flame className="h-4 w-4 text-amber-400" />
+                    {isBurnNote ? 'Turn burn note off' : 'Burn-after-reading note'}
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Text Input */}
             <form onSubmit={handleSubmit} className="flex-1 flex items-center">
@@ -323,8 +373,9 @@ export default function MessageInput({
                 type="text"
                 value={text}
                 onChange={handleTextChange}
-                placeholder="Type a message..."
-                className={`w-full border border-violet-500/30 rounded-2xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-violet-400 shadow-inner transition-colors ${
+                placeholder="Message your partner..."
+                aria-label="Type a message"
+                className={`w-full min-w-0 border border-violet-500/30 rounded-2xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus:border-violet-400 shadow-inner transition-colors ${
                   isDark
                     ? 'bg-[#181438] text-white placeholder-violet-300/40'
                     : 'bg-slate-50 text-slate-900 placeholder-slate-400'
@@ -335,10 +386,12 @@ export default function MessageInput({
             {/* Send or Mic Button */}
             {text.trim() ? (
               <button
+                type="button"
                 onClick={handleSubmit}
                 disabled={isUploading}
-                className="p-2.5 sm:p-3 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl shadow-md shadow-violet-950/50 active:scale-95 transition-all disabled:opacity-50"
+                className="h-10 w-10 flex-shrink-0 flex items-center justify-center bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl shadow-md shadow-violet-950/50 active:scale-95 transition-all disabled:opacity-50"
                 title="Send"
+                aria-label="Send message"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -346,8 +399,9 @@ export default function MessageInput({
               <button
                 type="button"
                 onClick={startRecordingVoice}
-                className={`p-2 sm:p-2.5 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-rose-400 hover:bg-violet-800/30' : 'text-violet-600 hover:text-rose-500 hover:bg-violet-100'}`}
+                className={`h-10 w-10 flex-shrink-0 flex items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-300 hover:text-rose-400 hover:bg-violet-800/30' : 'text-violet-600 hover:text-rose-500 hover:bg-violet-100'}`}
                 title="Record Voice Note"
+                aria-label="Record a voice note"
               >
                 <Mic className="w-5 h-5" />
               </button>

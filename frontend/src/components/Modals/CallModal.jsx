@@ -7,7 +7,8 @@ import {
   Mic, 
   MicOff, 
   SwitchCamera, 
-  User 
+  Minimize2,
+  Maximize2,
 } from 'lucide-react';
 import { sounds } from '../../utils/soundEffects';
 
@@ -51,6 +52,7 @@ export default function CallModal({
   const [audioOutputDevices, setAudioOutputDevices] = useState([]);
   const [selectedAudioOutput, setSelectedAudioOutput] = useState('default');
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
+  const [minimizedCallState, setMinimizedCallState] = useState(null);
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
@@ -67,6 +69,7 @@ export default function CallModal({
   const callAcceptedRef = useRef(false);
 
   const isVideo = callState?.callType === 'video';
+  const isCompact = minimizedCallState === callState && callMode === 'connected';
   const isDark = theme === 'dark';
   const supportsAudioOutputSelection = typeof HTMLMediaElement !== 'undefined'
     && 'setSinkId' in HTMLMediaElement.prototype;
@@ -578,20 +581,28 @@ export default function CallModal({
   if (!callState) return null;
 
   return (
-    <div className={`fixed inset-0 z-50 backdrop-blur-xl flex flex-col justify-between items-center overflow-hidden animate-fade-in p-4 sm:p-6 select-none ${
-      isDark ? 'bg-[#090717]/98 text-white' : 'bg-slate-50/98 text-slate-900'
-    }`}>
+    <div
+      style={isCompact
+        ? { top: 'calc(4.25rem + env(safe-area-inset-top))', maxHeight: '45dvh' }
+        : { paddingTop: 'calc(1rem + env(safe-area-inset-top))', paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+      className={`fixed z-50 flex flex-col items-center overflow-hidden animate-fade-in select-none ${
+        isCompact
+          ? `right-2 w-[min(20rem,calc(100vw-1rem))] rounded-2xl border p-2 shadow-2xl ${isDark ? 'border-violet-500/30 bg-[#090717]/95 text-white' : 'border-slate-200 bg-white/95 text-slate-900'}`
+          : `inset-0 justify-between backdrop-blur-xl p-4 sm:p-6 ${isDark ? 'bg-[#090717]/98 text-white' : 'bg-slate-50/98 text-slate-900'}`
+      }`}
+    >
       {/* Hidden audio element for remote stream */}
       <audio ref={remoteAudioRef} autoPlay playsInline aria-hidden="true" className="absolute w-px h-px opacity-0 pointer-events-none" />
 
       {/* TOP STATUS BAR */}
-      <div className="w-full flex items-center justify-between z-20 pt-2 sm:pt-4 max-w-lg">
+      <div className={`w-full flex items-center justify-between z-20 max-w-lg ${isCompact ? '' : 'pt-2 sm:pt-4'}`}>
         <div className="flex items-center gap-2">
           <div className="w-2.5 h-2.5 rounded-full bg-violet-400 animate-ping" />
           <span className={`text-xs font-semibold tracking-wider uppercase ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
             {isVideo ? 'WebRTC Video Call' : 'WebRTC Voice Call'}
           </span>
         </div>
+        <div className="flex items-center gap-2">
         {callMode === 'connected' ? (
           <span className={`text-xs font-mono border px-3 py-1 rounded-full shadow-sm ${
             isDark ? 'bg-violet-950/80 border-violet-500/30 text-violet-200' : 'bg-white border-slate-200 text-slate-700'
@@ -603,13 +614,25 @@ export default function CallModal({
             {statusText}
           </span>
         )}
+        {callMode === 'connected' && (
+          <button
+            type="button"
+            onClick={() => setMinimizedCallState(isCompact ? null : callState)}
+            className={`h-9 w-9 flex items-center justify-center rounded-xl ${isDark ? 'bg-white/10 text-violet-100 hover:bg-white/20' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+            title={isCompact ? 'Return to call' : 'Keep call running and return to chat'}
+            aria-label={isCompact ? 'Expand call' : 'Minimize call and return to chat'}
+          >
+            {isCompact ? <Maximize2 className="h-4 w-4" /> : <Minimize2 className="h-4 w-4" />}
+          </button>
+        )}
+        </div>
       </div>
 
       {/* CENTER CALL VIEW */}
-      <div className="flex-1 w-full max-w-lg flex flex-col items-center justify-center relative my-auto">
+      <div className={`w-full max-w-lg flex flex-col items-center justify-center relative ${isCompact ? 'my-2 flex-none' : 'flex-1 my-auto'}`}>
         {/* If Connected and Video Call: Full Screen Video View */}
         {callMode === 'connected' && isVideo ? (
-          <div className="relative w-full h-[58vh] sm:h-[65vh] rounded-3xl overflow-hidden bg-black/80 border border-violet-500/30 shadow-2xl flex items-center justify-center">
+          <div className={`relative w-full ${isCompact ? 'h-36 rounded-xl' : 'h-[min(58dvh,34rem)] sm:h-[min(65dvh,42rem)] max-h-[calc(100dvh-14rem)] rounded-3xl'} overflow-hidden bg-black/80 border border-violet-500/30 shadow-2xl flex items-center justify-center`}>
             {/* Remote Partner Video */}
             <video
               ref={remoteVideoRef}
@@ -633,7 +656,7 @@ export default function CallModal({
             )}
 
             {/* Local Video Picture-in-Picture (PiP) */}
-            <div className="absolute top-4 right-4 w-28 sm:w-36 h-36 sm:h-44 rounded-2xl overflow-hidden border-2 border-violet-400/80 shadow-2xl bg-slate-950 z-10">
+            <div className={`absolute ${isCompact ? 'top-2 right-2 w-14 h-16 rounded-lg' : 'top-4 right-4 w-28 sm:w-36 h-36 sm:h-44 rounded-2xl'} overflow-hidden border-2 border-violet-400/80 shadow-2xl bg-slate-950 z-10`}>
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -651,9 +674,9 @@ export default function CallModal({
         ) : (
           /* Avatar + Status Display for Outgoing / Incoming / Voice Calls */
           <div className="flex flex-col items-center text-center">
-            <div className="relative mb-6">
+            <div className={`relative ${isCompact ? 'mb-2' : 'mb-6'}`}>
               <div className="absolute -inset-4 rounded-full bg-violet-600/30 animate-pulse blur-md" />
-              <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full overflow-hidden border-4 border-violet-500/80 shadow-2xl bg-gradient-to-tr from-indigo-700 via-violet-600 to-purple-600 flex items-center justify-center text-4xl sm:text-5xl font-bold text-white z-10 relative">
+              <div className={`${isCompact ? 'h-12 w-12 text-lg' : 'w-28 h-28 sm:w-36 sm:h-36 text-4xl sm:text-5xl'} rounded-full overflow-hidden border-4 border-violet-500/80 shadow-2xl bg-gradient-to-tr from-indigo-700 via-violet-600 to-purple-600 flex items-center justify-center font-bold text-white z-10 relative`}>
                 {partnerAvatar ? (
                   <img src={partnerAvatar} alt="Partner" className="w-full h-full object-cover" />
                 ) : (
@@ -662,14 +685,14 @@ export default function CallModal({
               </div>
             </div>
 
-            <h2 className={`text-2xl sm:text-3xl font-bold tracking-tight mb-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <h2 className={`${isCompact ? 'text-sm mb-0' : 'text-2xl sm:text-3xl mb-2'} font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
               {partnerName}
             </h2>
 
-            <p className={`text-sm font-medium ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
+            <p className={`${isCompact ? 'text-[11px]' : 'text-sm'} font-medium ${isDark ? 'text-violet-300' : 'text-violet-700'}`}>
               {statusText}
             </p>
-            {callMode === 'connected' && (
+            {callMode === 'connected' && !isCompact && (
               <p className={`mt-2 max-w-xs text-xs ${isDark ? 'text-violet-300/70' : 'text-slate-500'}`}>
                 Call audio uses your selected speaker or connected headset. If audio is blocked, tap Enable audio.
               </p>
@@ -679,7 +702,7 @@ export default function CallModal({
       </div>
 
       {/* BOTTOM CONTROLS TOOLBAR */}
-      <div className="w-full max-w-md pb-4 sm:pb-8 flex items-center justify-center gap-4 sm:gap-6 z-20">
+      <div className={`w-full max-w-md flex items-center justify-center z-20 ${isCompact ? 'gap-1 pb-0' : 'gap-4 sm:gap-6 pb-4 sm:pb-8'}`}>
         {/* INCOMING CALL CONTROLS */}
         {callMode === 'incoming' ? (
           <div className="flex items-center justify-around w-full px-6">
@@ -707,7 +730,7 @@ export default function CallModal({
           </div>
         ) : (
           /* ACTIVE OR OUTGOING CONTROLS */
-          <div className={`flex items-center gap-3 sm:gap-4 border rounded-3xl p-3 sm:p-4 backdrop-blur-xl shadow-2xl ${
+          <div className={`flex items-center gap-3 sm:gap-4 border rounded-3xl ${isCompact ? 'gap-1 rounded-2xl p-1' : 'p-3 sm:p-4'} backdrop-blur-xl shadow-2xl ${
             isDark ? 'bg-[#16123a]/90 border-violet-500/30' : 'bg-white/95 border-slate-200'
           }`}>
             {supportsAudioOutputSelection && audioOutputDevices.length > 0 && (
@@ -718,7 +741,7 @@ export default function CallModal({
                 id="call-audio-output"
                 value={selectedAudioOutput}
                 onChange={handleAudioOutputChange}
-                className={`max-w-28 sm:max-w-36 p-2 rounded-xl text-xs ${
+                className={`${isCompact ? 'hidden' : 'max-w-28 sm:max-w-36'} p-2 rounded-xl text-xs ${
                   isDark ? 'bg-[#211c46] text-white' : 'bg-slate-100 text-slate-700'
                 }`}
                 title="Choose speaker or connected earphones"
@@ -750,7 +773,7 @@ export default function CallModal({
             {/* Mute Mic */}
             <button
               onClick={toggleMute}
-              className={`p-3.5 rounded-2xl transition-all ${
+              className={`${isCompact ? 'p-2' : 'p-3.5'} rounded-2xl transition-all ${
                 isMuted ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
               title={isMuted ? 'Unmute Mic' : 'Mute Mic'}
@@ -763,7 +786,7 @@ export default function CallModal({
               <>
                 <button
                   onClick={toggleVideo}
-                  className={`p-3.5 rounded-2xl transition-all ${
+                  className={`${isCompact ? 'p-2' : 'p-3.5'} rounded-2xl transition-all ${
                     isVideoOff ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' : isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                   title={isVideoOff ? 'Turn Camera On' : 'Turn Camera Off'}
@@ -774,7 +797,7 @@ export default function CallModal({
                 {/* Flip Camera */}
                 <button
                   onClick={flipCamera}
-                  className={`p-3.5 rounded-2xl transition-all active:scale-90 ${
+                  className={`${isCompact ? 'p-2' : 'p-3.5'} rounded-2xl transition-all active:scale-90 ${
                     isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                   title="Switch Camera"
@@ -787,7 +810,7 @@ export default function CallModal({
             {/* End Call Button (Red) */}
             <button
               onClick={handleEndCall}
-              className="p-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-950/60 active:scale-95 transition-all"
+              className={`${isCompact ? 'p-2' : 'p-4'} rounded-2xl bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-950/60 active:scale-95 transition-all`}
               title="End Call"
             >
               <PhoneOff className="w-6 h-6" />

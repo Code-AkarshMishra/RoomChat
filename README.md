@@ -170,6 +170,8 @@ npm run dev
 
 ### 5. Live Calls and Web Push
 - Calls use WebRTC for audio/video media and Socket.IO only for call signaling. Camera/microphone access requires HTTPS in production (localhost is allowed for development).
+- During a connected RoomChat call, use the minimize control to keep the call running while returning to the chat and sending messages.
+- **Google Meet:** The chat's **Open Google Meet** action opens `meet.google.com/new` in a separate tab. Sign in to Google in that browser to start a meeting, then share its Meet link with your partner in RoomChat. This is a launch shortcut, not an embedded Meet call or Google account integration; Google controls account eligibility, meeting features, and any free-tier limits. Creating or managing meetings directly through RoomChat would require a separate Google OAuth/API integration.
 - Calls send offer/answer immediately and trickle ICE candidates as they are gathered, avoiding the previous wait for ICE gathering to finish.
 - Call audio uses the device's selected speaker/headset route; browsers that support `setSinkId` also expose an output selector. Some mobile browsers only permit routing through the operating system.
 - STUN can establish direct calls when both networks allow it. For restrictive NATs or carrier networks, configure a TURN relay. A self-hosted coturn server is free software but needs a reachable server; alternatively use a TURN provider. Set `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` in the frontend environment and rebuild. TURN credentials are shipped to browsers, so use short-lived credentials where supported.

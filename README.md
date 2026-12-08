@@ -28,7 +28,7 @@ RoomChat is a personal one-to-one messaging app. It opens on a usable FocusFlow 
 - Reply, react, copy, star, pin, edit, and delete supported messages. Text messages can be edited for 15 minutes.
 - Share images and videos, take a photo with the device camera, and record voice messages.
 - Optional burn-after-reading notes with a selectable timer.
-- Message details, notification preferences, and optional desktop/background push notifications.
+- Message details and notification preferences. RoomChat alerts work while it is open; background alerts require HTTPS, browser permission, and configured server push keys.
 - Audio and video calls using WebRTC. A connected call can be minimized while you continue messaging.
 - **Google Meet shortcut:** Opens Google Meet in a separate tab. RoomChat does not embed Meet, create meetings through Google APIs, or control Google's account or plan limits; share the meeting link in the chat yourself.
 - Conversation wallpaper, profile name/avatar, and light/dark theme controls.
@@ -124,7 +124,7 @@ Changing frontend variables requires rebuilding/restarting Vite.
 - FocusFlow tasks, notes, and selected UI preferences are stored in that browser's local storage. They are separate from chat credentials.
 - Media uploads use Cloudinary when configured. Without Cloudinary credentials the backend falls back to inline data URLs; use Cloudinary for production media to avoid large database records.
 - **RoomChat does not currently provide end-to-end encryption.** Production deployments must use HTTPS/WSS. WebRTC media is negotiated through RoomChat's signaling channel and may use a configured TURN relay when a direct connection is unavailable.
-- Push notifications require a supported browser, permission from the user, HTTPS (localhost is allowed for development), and VAPID keys. Message previews can be controlled in chat settings.
+- RoomChat alerts are enabled while it is open. Background alerts need HTTPS and configured server push keys (VAPID); the browser must also grant notification permission. Message previews can be controlled in chat settings.
 - Browser camera and microphone access also require user permission. Calls require the other partner to be online.
 
 ## Calls and connectivity

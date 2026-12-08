@@ -1,218 +1,207 @@
-# RoomChat: Private 1-on-1 Real-Time Chat
+![Animated RoomChat banner](docs/roomchat-banner.svg)
 
-A stealth-protected 1-on-1 real-time web application architected for two people. It uses HTTPS/WSS to protect traffic in transit when deployed behind HTTPS; it does not currently provide end-to-end encryption. Credentials and session tokens are memory-only; non-sensitive preferences are stored in browser local storage.
+# RoomChat
 
----
+**A private, real-time conversation for two people.** Messaging, media sharing, and audio/video calls in a mobile-friendly interface.
 
-## 🌟 Key Features
-
-### 🥷 1. Stealth Cover UI & Secret Entry Flow ("Ninja Mode")
-- **Innocent Landing Utility:** Opens as a fully functional, minimalist **Daily Tasks & Scratchpad App** (`FocusFlow`). Anyone picking up the device or peeking at the screen sees standard productivity tasks.
-- **Secret Entry Trigger:**
-  - **Triple-tap / Triple-click:** Clicking the subtle `"FocusFlow"` header title 3 times within 1.2s triggers the secret gateway.
-  - **Secondary Trigger:** Double-clicking the discreet `"Offline-Ready"` status dot in the bottom-right footer.
-- **Emergency Panic Button / Quick Wipe:**
-  - Hit the **`Stealth Exit`** button in chat or press **`[Escape]` twice** rapidly.
-  - Instantly drops WebSocket connections, wipes all session tokens from memory, and displays the harmless To-Do screen.
+[Features](#features) · [Run locally](#run-locally) · [Configuration](#configuration) · [Deployment](#deployment) · [Privacy](#privacy-and-security)
 
 ---
 
-### 🔒 2. Multi-Layer Security & Strict Privacy Architecture
-- **Layer 1 - Dual Credentials Gate:** Requires specific `User ID` and `Password` with rate-limiting and brute-force lockouts. Issues a short-lived (3-minute) partial stage token.
-- **Layer 2 - 4-Digit Secret PIN Gate:** Tactile keypad requiring a separate hashed 4-digit PIN before the chat room unlocks.
-- **🚨 ZERO STORAGE / NO TRACE LEFT POLICY:**
-  - Credentials, passwords, PINs, and session tokens are **NEVER saved in `localStorage`, `sessionStorage`, or browser cookies**.
-  - Sessions live exclusively in volatile JavaScript runtime memory closures.
-  - Closing the browser tab, refreshing, or triggering the panic button purges every trace.
+RoomChat is a personal one-to-one messaging app. It opens on a usable FocusFlow tasks-and-notes cover, then provides a private login flow for the paired chat accounts. It is not a group-chat or contact-discovery platform.
 
----
+> **Keep access private:** The hidden entry phrase is intentionally not published in this README. Share it only with the intended chat partner.
 
-### ⚡ 3. Real-Time Chat & Reconnection
-- **Engine:** Node.js, Express, and Socket.io with binary WebSocket fallback.
-- **Real-Time Latency Meter:** Live ping ticker monitoring sub-second latency (`⚡ <0.1s`).
-- **Automatic Reconnection:** Seamlessly handles network drops and reconnects automatically.
-- **Message Delivery Ticks:**
-  - Single tick (`✓` gray) = Sent to server
-  - Double tick (`✓✓` gray) = Delivered to partner's device
-  - Double cyan tick (`✓✓` cyan) = Read by partner
-- **Live Typing Indicator:** Instant visual feedback when the other person is typing.
-- **History tools:** Date separators, message search, starred/pinned messages, replies that jump to their original message, and copy/select support.
-- **Delivery recovery:** Failed messages show a retry action; text messages can be edited for 15 minutes or deleted for everyone.
-- **Unread navigation:** New-message indicator avoids pulling readers away from older messages.
+## Features
 
----
+### FocusFlow cover
 
-### 📸 4. Rich Media & Voice Sharing (Cloudinary Integration)
-- **Live Camera Snap:** In-browser camera access (`getUserMedia`) to capture and send live moments instantly.
-- **Gallery Uploads:** Share high-resolution photos and compressed videos.
-- **Voice Notes ("Hold to Record"):** Built-in audio recorder via the browser `MediaRecorder` API with live timer and tactile waveform bars.
-- **Database Optimization:** Heavy media streams directly to Cloudinary; MongoDB only stores lightweight metadata and secure CDN URLs, keeping MongoDB Atlas within the free M0 tier (512MB).
+- Add, edit, complete, search, filter, and delete tasks; organize tasks by category.
+- Keep personal notes with automatic local saving, copy, and clear controls.
+- Switch between light and dark themes; the layout works on mobile and desktop.
+- The task field suggests saved task names without exposing the private entry phrase.
 
----
+### One-to-one chat
 
-### 💖 5. Romantic Couple Enhancements
-- **Love Bomb 💥❤️:** Full-screen floating heart shower and confetti particles broadcasted synchronously to both screens.
-- **Live Countdown Timer ✈️:** Synchronized countdown widget for upcoming flights, meetings, or anniversaries.
-- **Burn-After-Reading Notes 🔥:** Self-destructing secret text messages with selectable countdown timers (5s, 10s, 30s) that incinerate on both devices once viewed.
-- **Custom Vibe Status 💭:** Real-time mood badges (e.g., `💖 Thinking of you`, `🥰 Missing you`, `😴 Sleepy cuddle time`).
+- Real-time text messages with typing status, online/last-seen presence, and sent, delivered, and read indicators.
+- Search the conversation, load older messages, and jump to a reply or pinned message.
+- Reply, react, copy, star, pin, edit, and delete supported messages. Text messages can be edited for 15 minutes.
+- Share images and videos, take a photo with the device camera, and record voice messages.
+- Optional burn-after-reading notes with a selectable timer.
+- Message details, notification preferences, and optional desktop/background push notifications.
+- Audio and video calls using WebRTC. A connected call can be minimized while you continue messaging.
+- **Google Meet shortcut:** Opens Google Meet in a separate tab. RoomChat does not embed Meet, create meetings through Google APIs, or control Google's account or plan limits; share the meeting link in the chat yourself.
+- Conversation wallpaper, profile name/avatar, and light/dark theme controls.
+- Emergency exit returns to the cover and clears the in-memory chat session.
 
----
+## Stack
 
-### 🛠️ 6. Anti-Sleep Keep-Alive Mechanism (24/7 Hosting)
-- Dedicated `/ping` and `/health` endpoints in Express.
-- Ready for free automated monitoring (UptimeRobot / Cron-Job) to ping every 5-10 minutes, keeping free-tier cloud instances (Render / Railway) active 24/7 without cold-start delays.
+| Area | Technologies |
+| --- | --- |
+| Frontend | React, Vite, Tailwind CSS, Socket.IO Client |
+| Backend | Node.js, Express, Socket.IO |
+| Persistence | MongoDB with Mongoose; in-memory mode for local development |
+| Calls | WebRTC with STUN; optional TURN relay |
+| Media and notifications | Cloudinary (optional), Web Push with VAPID (optional) |
 
----
+## Run locally
 
-## 📁 Repository Structure
+You need Node.js compatible with Vite 8 (Node.js `20.19+` or `22.12+`) and npm.
 
-```
-RoomChat/
-├── backend/
-│   ├── src/
-│   │   ├── config/
-│   │   │   ├── db.js             # Resilient MongoDB Atlas / In-Memory Fallback
-│   │   │   └── cloudinary.js     # Cloudinary media streaming & Multer buffer
-│   │   ├── controllers/
-│   │   │   ├── authController.js # Step 1 & Step 2 authentication logic
-│   │   │   └── chatController.js # Messages, media, vibes, burn notes, countdown
-│   │   ├── middleware/
-│   │   │   └── auth.js           # JWT in-memory token verification
-│   │   ├── models/
-│   │   │   ├── User.js           # User schema (bcrypt password & PIN hashes)
-│   │   │   ├── Message.js        # Message schema (ticks, media, burn notes)
-│   │   │   └── CoupleMeta.js     # Couple countdown and anniversary meta
-│   │   ├── routes/
-│   │   │   ├── authRoutes.js     # Rate-limited auth routes
-│   │   │   ├── chatRoutes.js     # Chat & media endpoints
-│   │   │   └── healthRoutes.js   # /ping endpoint for anti-sleep keep-alive
-│   │   ├── sockets/
-│   │   │   └── socketHandler.js  # 1-on-1 private room, ticks, Love Bomb, typing
-│   │   ├── utils/
-│   │   │   └── seedUsers.js      # Auto-seeds the 2 partner accounts
-│   │   └── server.js             # Express HTTP & Socket.io server
-│   ├── .env.example
-│   └── package.json
-│
-└── frontend/
-    ├── src/
-    │   ├── components/
-    │   │   ├── StealthCover/
-    │   │   │   └── CoverApp.jsx  # Deceptive To-Do app & hidden trigger
-    │   │   ├── Auth/
-    │   │   │   └── AuthModal.jsx # Step 1 (credentials) & Step 2 (PIN keypad)
-    │   │   ├── Chat/
-    │   │   │   ├── ChatApp.jsx      # Main chat coordinator & socket manager
-    │   │   │   ├── ChatHeader.jsx   # Partner presence, latency, panic exit
-    │   │   │   ├── MessageList.jsx  # Message stream & typing dots
-    │   │   │   ├── MessageBubble.jsx# Ticks, audio waveform, burn notes
-    │   │   │   └── MessageInput.jsx # Text, camera, gallery, mic, burn mode
-    │   │   └── Modals/
-    │   │       ├── LiveCameraModal.jsx    # Browser camera capture
-    │   │       ├── LoveBombModal.jsx      # Full-screen heart/confetti burst
-    │   │       ├── CountdownModal.jsx     # Couple anniversary/meeting countdown
-    │   │       ├── VibeModal.jsx          # Mood & status broadcaster
-    │   │       └── ImageLightboxModal.jsx # Full-resolution photo preview
-    │   ├── services/
-    │   │   ├── api.js            # Zero-storage closure API service
-    │   │   └── socket.js         # Socket.io connection & latency tracker
-    │   ├── App.jsx               # Root state controller (Cover -> Auth -> Chat)
-    │   ├── index.css             # Tailwind CSS & keyframe animations
-    │   └── main.jsx
-    ├── tailwind.config.js
-    ├── .env.example
-    └── package.json
-```
+### 1. Configure and start the backend
 
----
+In PowerShell:
 
-## 🚀 Quick Start (Local Development)
-
-### 1. Prerequisites
-- **Node.js** (v18+)
-- **NPM** (v9+)
-
-### 2. Configure Backend
-```bash
+```powershell
 cd backend
-cp .env.example .env
+npm install
+Copy-Item .env.example .env
 ```
-Development-only sample partner accounts (never use these in production):
-| Partner | User ID | Password | Secret 4-digit PIN |
-|---|---|---|---|
-| **Partner 1** | `alex` | `SecretPass@123` | `1337` |
-| **Partner 2** | `sam` | `SecretPass@456` | `7331` |
 
-Start backend server:
-```bash
+Edit `backend/.env` and set unique values for both partner accounts. For a first local run, `MONGO_URI` can be left blank or set to the placeholder in `.env.example`; the backend then uses temporary in-memory data. Start the server:
+
+```powershell
 npm run dev
-# Server will run on http://localhost:5000
 ```
-> *Note: Without `MONGO_URI`, local development uses an in-memory test store. Production requires MongoDB and fails to start if it is unavailable.*
 
-### 3. Configure Frontend
-Open a second terminal window:
-```bash
+The API and Socket.IO server listen on `http://localhost:5000` by default.
+
+### 2. Configure and start the frontend
+
+In a second terminal:
+
+```powershell
 cd frontend
+npm install
+Copy-Item .env.example .env
 npm run dev
-# Frontend runs on http://localhost:5173
 ```
 
-### 4. Test the Stealth Flow
-1. Open `http://localhost:5173` in your browser. You will see **FocusFlow - Daily Tasks & Scratchpad**.
-2. **Activate Secret Entry:** Click the **"FocusFlow"** title 3 times rapidly (or double-click the green bottom-right "Offline-Ready" dot).
-3. **Phase 1:** Enter User ID `alex` and Password `SecretPass@123`.
-4. **Phase 2:** Enter the 4-digit PIN `1337` on the tactile PIN pad.
-5. You are now inside the private chat room!
-6. Open an Incognito window or another browser at `http://localhost:5173`, perform the secret gesture, and sign in as `sam` with password `SecretPass@456` and PIN `7331`.
-7. You now have a live, synchronized chat channel between Alex and Sam. Production deployment should use HTTPS/WSS to protect traffic in transit.
-8. Press `[Esc]` twice or click **`Stealth Exit`** to instantly wipe all credentials and return to the To-Do list.
+Open the Vite URL shown in the terminal (normally `http://localhost:5173`). The frontend defaults to the local backend at `http://localhost:5000`.
 
-### 5. Live Calls and Web Push
-- Calls use WebRTC for audio/video media and Socket.IO only for call signaling. Camera/microphone access requires HTTPS in production (localhost is allowed for development).
-- During a connected RoomChat call, use the minimize control to keep the call running while returning to the chat and sending messages.
-- **Google Meet:** The chat's **Open Google Meet** action opens `meet.google.com/new` in a separate tab. Sign in to Google in that browser to start a meeting, then share its Meet link with your partner in RoomChat. This is a launch shortcut, not an embedded Meet call or Google account integration; Google controls account eligibility, meeting features, and any free-tier limits. Creating or managing meetings directly through RoomChat would require a separate Google OAuth/API integration.
-- Calls send offer/answer immediately and trickle ICE candidates as they are gathered, avoiding the previous wait for ICE gathering to finish.
-- Call audio uses the device's selected speaker/headset route; browsers that support `setSinkId` also expose an output selector. Some mobile browsers only permit routing through the operating system.
-- STUN can establish direct calls when both networks allow it. For restrictive NATs or carrier networks, configure a TURN relay. A self-hosted coturn server is free software but needs a reachable server; alternatively use a TURN provider. Set `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` in the frontend environment and rebuild. TURN credentials are shipped to browsers, so use short-lived credentials where supported.
-- Web Push needs HTTPS, browser notification permission, and backend `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`. Generate them with `npx web-push generate-vapid-keys`. Push subscriptions are stored in MongoDB when configured; memory-only local mode loses them when the backend restarts.
-- Message ticks show server accepted (single), recipient connected/delivered (double), and read (blue double). Delivery requires the recipient's app socket to reconnect; push alerts require the recipient to have enabled push first.
+On macOS/Linux, use `cp .env.example .env` instead of `Copy-Item`.
 
----
+### 3. Sign in
 
-## 🌐 Production Deployment Guide
+Use the private entry method shared with you, then sign in with one of the two partner accounts configured in `backend/.env`: first the account ID and password, then that account's four-digit PIN. Sign in as the other configured partner in a second browser or device to try the conversation.
 
-### A. Deploy Backend to Render or Railway
-1. Push your repository to GitHub.
-2. In Render / Railway, create a new **Web Service** pointing to the `backend` directory.
-3. Build Command: `npm install`
-4. Start Command: `npm start`
-5. Add Environment Variables in your dashboard:
-   - `PORT`: `5000` (or cloud default)
-   - `CLIENT_URL`: `https://your-frontend.vercel.app`
-   - `JWT_SECRET`: A unique, random secret of at least 32 characters (never use a sample/default)
-   - `MONGO_URI`: Your MongoDB Atlas connection string
-   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-   - `PARTNER_ONE_USER_ID`, `PARTNER_ONE_PASS`, `PARTNER_ONE_PIN`, `PARTNER_ONE_NAME`
-   - `PARTNER_TWO_USER_ID`, `PARTNER_TWO_PASS`, `PARTNER_TWO_PIN`, `PARTNER_TWO_NAME`
-   - Production also requires both partner IDs, passwords, and PINs. Use unique credentials, replace any credentials that may have been used on a live deployment, and keep all secrets in the Render dashboard—not in Git.
-   - `CLIENT_URL` must contain the exact HTTPS Vercel origin (comma-separated only if you intentionally support multiple origins). The backend refuses to start in production if required credentials or MongoDB configuration are missing.
+## Configuration
 
-### B. Setup 24/7 Anti-Sleep Keep-Alive (UptimeRobot)
-Free-tier hosting instances (like Render) sleep after 15 minutes of inactivity. To keep your private gateway warm 24/7 with zero cold starts:
-1. Go to [UptimeRobot.com](https://uptimerobot.com) (free account).
-2. Click **Add New Monitor**.
-3. Monitor Type: **HTTP(s)**
-4. Friendly Name: `RoomChat Keep-Alive`
-5. URL: `https://your-backend.onrender.com/ping`
-6. Monitoring Interval: **Every 5 minutes**
-7. Click **Create Monitor**. Your backend will remain active 24/7!
+### Backend: `backend/.env`
 
-### C. Deploy Frontend to Vercel
-1. Import the repository into [Vercel](https://vercel.com).
-2. Set Root Directory to `frontend`.
-3. Framework Preset: `Vite`.
-4. Environment Variable:
-   - `VITE_API_URL`: The existing Render backend origin, e.g. `https://your-backend.onrender.com` (no trailing slash)
-5. Deploy!
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `PORT` | No | HTTP/Socket.IO port; defaults to `5000`. |
+| `NODE_ENV` | No | Set to `production` for deployment checks. |
+| `CLIENT_URL` | Production | Allowed frontend origin(s) for HTTP and Socket.IO CORS. Use exact HTTPS origins; separate multiple origins with commas. |
+| `MONGO_URI` | Production | MongoDB connection string. Without it, local development uses in-memory storage. |
+| `JWT_SECRET` | Production | Unique random secret, at least 32 characters. |
+| `JWT_EXPIRES_IN` | No | Session-token lifetime; defaults to `24h`. |
+| `PARTNER_ONE_USER_ID`, `PARTNER_ONE_PASS`, `PARTNER_ONE_PIN` | Production | Credentials for the first paired account. |
+| `PARTNER_TWO_USER_ID`, `PARTNER_TWO_PASS`, `PARTNER_TWO_PIN` | Production | Credentials for the second paired account. |
+| `PARTNER_ONE_NAME`, `PARTNER_TWO_NAME` | No | Initial display names. |
+| `PIN_PEPPER` | No | Optional additional secret mixed into PIN hashing. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | No | Cloudinary media uploads. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | No | Web Push setup; generate keys with `npx web-push generate-vapid-keys` from `backend`. |
 
+The checked-in `.env.example` contains development placeholders only. Never deploy with example credentials or commit a real `.env` file. Production startup rejects missing database/auth/account configuration, weak or example JWT secrets, and non-HTTPS client origins.
+
+### Frontend: `frontend/.env`
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `VITE_API_URL` | No | Backend origin, e.g. `http://localhost:5000`; do not add a trailing slash. |
+| `VITE_TURN_URLS` | No | Comma-separated TURN URLs for restrictive networks. |
+| `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` | No | TURN relay credentials. These values are included in the frontend build; use short-lived credentials where your TURN provider supports them. |
+
+Changing frontend variables requires rebuilding/restarting Vite.
+
+## Privacy and security
+
+- The app is designed for two paired accounts, not arbitrary users or public rooms.
+- Passwords and PINs are verified by the backend; the frontend keeps the issued session token in JavaScript memory rather than browser storage. Reloading the page ends the local session.
+- In-memory development mode loses messages and other server-side data when the backend restarts. Configure MongoDB for persistent chat history and push subscriptions.
+- FocusFlow tasks, notes, and selected UI preferences are stored in that browser's local storage. They are separate from chat credentials.
+- Media uploads use Cloudinary when configured. Without Cloudinary credentials the backend falls back to inline data URLs; use Cloudinary for production media to avoid large database records.
+- **RoomChat does not currently provide end-to-end encryption.** Production deployments must use HTTPS/WSS. WebRTC media is negotiated through RoomChat's signaling channel and may use a configured TURN relay when a direct connection is unavailable.
+- Push notifications require a supported browser, permission from the user, HTTPS (localhost is allowed for development), and VAPID keys. Message previews can be controlled in chat settings.
+- Browser camera and microphone access also require user permission. Calls require the other partner to be online.
+
+## Calls and connectivity
+
+RoomChat uses WebRTC for call media and Socket.IO for call signaling. STUN may establish a direct connection; networks with restrictive NAT/firewalls can require a TURN relay. TURN configuration is optional and provider-specific.
+
+The Google Meet menu item is only a shortcut to Google's meeting page. It does not connect Google accounts to RoomChat or guarantee that a meeting is free for every account or use case.
+
+## API overview
+
+All `/api/chat` routes require a valid authenticated session. Health endpoints are public.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health`, `/ping` | Health and uptime checks. |
+| `POST` | `/api/auth/login-step1` | Verify account ID and password. |
+| `POST` | `/api/auth/login-step2` | Verify the PIN and issue a chat session. |
+| `GET`, `PUT` | `/api/auth/profile` | Read or update the signed-in profile. |
+| `GET` | `/api/chat/messages` | Load/search conversation history; supports cursor pagination. |
+| `DELETE` | `/api/chat/messages` | Clear the conversation history for both partners. |
+| `PUT`, `DELETE` | `/api/chat/messages/:messageId` | Edit or delete a message. |
+| `POST` | `/api/chat/messages/:messageId/react` | Add or toggle a reaction. |
+| `POST` | `/api/chat/messages/:messageId/star` | Toggle a starred message. |
+| `POST` | `/api/chat/messages/:messageId/pin` | Toggle the conversation pin. |
+| `POST` | `/api/chat/upload` | Upload supported media. |
+| `POST` | `/api/chat/burn-note` | Record a burn-note view/expiry action. |
+| `PUT` | `/api/chat/notification-preferences` | Save notification preview preference. |
+| `GET`, `POST` | `/api/chat/push-key`, `/api/chat/push-subscribe` | Configure Web Push. |
+| `POST` | `/api/chat/push-unsubscribe` | Remove a Web Push subscription. |
+
+## Deployment
+
+The app can be deployed as two services:
+
+1. **Backend:** Deploy the `backend` directory as a Node.js service. Install with `npm install`, start with `npm start`, and configure the production backend variables above. Provide MongoDB and an exact HTTPS `CLIENT_URL`.
+2. **Frontend:** Deploy the `frontend` directory as a Vite app. Build with `npm run build`, publish `frontend/dist`, and set `VITE_API_URL` to the backend's HTTPS origin.
+3. Configure Cloudinary, VAPID, and TURN only if you need those optional services. Keep server secrets in the hosting provider's secret manager, not in frontend variables.
+
+The backend exposes `/ping` and `/health` for host health checks. A monitor can request `/ping`; an always-on monitor does not guarantee a free hosting plan will keep an instance warm.
+
+## Development checks
+
+Run these from `frontend`:
+
+```bash
+npm run lint
+npm run build
+```
+
+The repository does not currently define an automated test script.
+
+## Repository layout
+
+```text
+backend/
+  src/
+    config/       Database and media configuration
+    controllers/  Authentication and chat API logic
+    middleware/   Session authentication
+    models/       User, message, and couple metadata schemas
+    routes/       Auth, chat, and health endpoints
+    sockets/      Real-time messages, presence, receipts, and call signaling
+    utils/        User seeding and Web Push
+frontend/
+  src/
+    components/
+      Auth/          Two-step login
+      Chat/          Conversation header, messages, and composer
+      Modals/        Calls, settings, media preview, and message details
+      StealthCover/  FocusFlow tasks-and-notes cover
+    services/      API and Socket.IO clients
+    utils/         Push notifications, sound, and wallpapers
+  public/          App icons and service worker
+docs/
+  roomchat-banner.svg  Animated README header artwork
+```
+
+## License
+
+See [`LICENSE`](LICENSE).

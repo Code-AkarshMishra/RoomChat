@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title description">
+  <title id="title">RoomChat</title>
+  <desc id="description">A softly animated purple chat bubble on a dark background.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#090817"/>
+      <stop offset="1" stop-color="#171033"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#6366f1"/>
+      <animateTransform attributeName="gradientTransform" type="rotate" from="0 .5 .5" to="360 .5 .5" dur="18s" repeatCount="indefinite"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#7c3aed" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="340" rx="28" fill="url(#background)"/>
+  <circle cx="980" cy="170" r="220" fill="url(#glow)">
+    <animate attributeName="r" values="190;230;190" dur="7s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values=".65;1;.65" dur="7s" repeatCount="indefinite"/>
+  </circle>
+  <path d="M0 278 C210 215 330 346 560 281 S940 208 1200 278" fill="none" stroke="#8b5cf6" stroke-opacity=".14" stroke-width="1"/>
+  <path d="M0 298 C230 236 360 366 620 299 S1010 229 1200 295" fill="none" stroke="#a78bfa" stroke-opacity=".1" stroke-width="1"/>
+
+  <g transform="translate(88 72)">
+    <rect x="0" y="0" width="98" height="98" rx="28" fill="url(#accent)"/>
+    <path d="M28 34h43a10 10 0 0 1 10 10v19a10 10 0 0 1-10 10H49L35 83V73h-7a10 10 0 0 1-10-10V44a10 10 0 0 1 10-10Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="38" cy="53" r="3" fill="#fff">
+      <animate attributeName="opacity" values=".35;1;.35" dur="1.5s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="50" cy="53" r="3" fill="#fff">
+      <animate attributeName="opacity" values=".35;1;.35" dur="1.5s" begin=".25s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="62" cy="53" r="3" fill="#fff">
+      <animate attributeName="opacity" values=".35;1;.35" dur="1.5s" begin=".5s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <text x="220" y="132" fill="#fff" font-family="Segoe UI, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-1">RoomChat</text>
+  <text x="223" y="174" fill="#c4b5fd" font-family="Segoe UI, Arial, sans-serif" font-size="20">A quieter space for two.</text>
+  <text x="223" y="218" fill="#a8a4bd" font-family="Segoe UI, Arial, sans-serif" font-size="15" letter-spacing="2">PRIVATE  ·  PERSONAL  ·  REAL-TIME</text>
+
+  <g transform="translate(820 72)">
+    <rect x="0" y="0" width="276" height="64" rx="20" fill="#262044" stroke="#8b5cf6" stroke-opacity=".35"/>
+    <circle cx="30" cy="32" r="7" fill="#a78bfa">
+      <animate attributeName="r" values="6;8;6" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+    <rect x="52" y="22" width="150" height="7" rx="3.5" fill="#d8d1f6" fill-opacity=".72"/>
+    <rect x="52" y="36" width="194" height="6" rx="3" fill="#a8a4bd" fill-opacity=".42"/>
+    <animateTransform attributeName="transform" type="translate" values="820 72;820 66;820 72" dur="6s" repeatCount="indefinite"/>
+  </g>
+  <g transform="translate(900 164)">
+    <rect x="0" y="0" width="196" height="58" rx="19" fill="#5b45bc" fill-opacity=".88"/>
+    <rect x="22" y="19" width="122" height="7" rx="3.5" fill="#fff" fill-opacity=".8"/>
+    <rect x="22" y="33" width="148" height="6" rx="3" fill="#e9e4ff" fill-opacity=".55"/>
+    <animateTransform attributeName="transform" type="translate" values="900 164;900 170;900 164" dur="6s" begin="1s" repeatCount="indefinite"/>
+  </g>
+</svg>

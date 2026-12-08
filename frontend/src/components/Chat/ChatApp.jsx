@@ -785,6 +785,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       <ChatHeader
         partner={partner}
         isPartnerOnline={isPartnerOnline}
+        isPartnerPresenceKnown={isPartnerPresenceKnown}
         isPartnerTyping={isPartnerTyping}
         onStartCall={handleStartCall}
         notificationsEnabled={notificationsEnabled}

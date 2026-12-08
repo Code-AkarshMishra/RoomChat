@@ -35,6 +35,7 @@ const formatLastSeen = (dateStr) => {
 export default function ChatHeader({
   partner,
   isPartnerOnline,
+  isPartnerPresenceKnown,
   isPartnerTyping,
   onStartCall,
   notificationsEnabled,
@@ -136,6 +137,8 @@ export default function ChatHeader({
           <p className={`truncate text-xs ${isDark ? 'text-violet-300/75' : 'text-slate-500'}`}>
             {isPartnerTyping ? (
               <span className="font-medium text-violet-500">Typing...</span>
+            ) : !isPartnerPresenceKnown ? (
+              'Checking status…'
             ) : isPartnerOnline ? (
               <span className="text-emerald-600">Online</span>
             ) : (

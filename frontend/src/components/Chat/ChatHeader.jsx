@@ -11,7 +11,9 @@ import {
   Minimize,
   Check,
   Search,
-  X
+  X,
+  MoreHorizontal,
+  ExternalLink,
 } from 'lucide-react';
 import { WALLPAPERS } from '../../utils/wallpapers';
 
@@ -29,6 +31,7 @@ export default function ChatHeader({
   theme,
 }) {
   const [showWallpaperMenu, setShowWallpaperMenu] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
@@ -72,7 +75,7 @@ export default function ChatHeader({
   };
 
   return (
-    <header className={`h-16 px-3 sm:px-4 border-b flex items-center justify-between z-30 sticky top-0 backdrop-blur-md shadow-sm transition-colors select-none relative ${isDark ? 'bg-[#110e2d]/95 border-violet-500/20 text-white' : 'bg-white/95 border-slate-200 text-slate-900'
+    <header style={{ minHeight: 'calc(4rem + env(safe-area-inset-top))', paddingTop: 'env(safe-area-inset-top)' }} className={`px-2 sm:px-4 border-b flex items-center justify-between z-30 sticky top-0 backdrop-blur-md shadow-sm transition-colors select-none relative ${isDark ? 'bg-[#110e2d]/95 border-violet-500/20 text-white' : 'bg-white/95 border-slate-200 text-slate-900'
       }`}>
       {/* LEFT: Partner Avatar & Presence Status */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -112,7 +115,7 @@ export default function ChatHeader({
       </div>
 
       {/* RIGHT: Controls Toolbar */}
-      <div className="flex items-center gap-1 sm:gap-1.5">
+      <div className="flex items-center gap-0.5 sm:gap-1.5">
         <button
           type="button"
           onClick={() => {
@@ -123,7 +126,7 @@ export default function ChatHeader({
               onSearchMessages?.('');
             }
           }}
-          className={`p-2 rounded-xl ${isDark ? 'text-violet-200 hover:bg-violet-800/40' : 'text-slate-600 hover:bg-violet-100'}`}
+          className={`h-10 w-10 flex-shrink-0 flex items-center justify-center rounded-xl ${isDark ? 'text-violet-200 hover:bg-violet-800/40' : 'text-slate-600 hover:bg-violet-100'}`}
           title="Search chat history"
           aria-label="Search chat history"
         >
@@ -133,8 +136,9 @@ export default function ChatHeader({
         {/* WebRTC Video Call */}
         <button
           onClick={() => onStartCall('video')}
-          className={`p-2 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
+          className={`h-10 w-10 flex-shrink-0 flex items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
           title="Video Call"
+          aria-label="Start video call"
         >
           <Video className="w-5 h-5 text-violet-300" />
         </button>
@@ -142,8 +146,9 @@ export default function ChatHeader({
         {/* WebRTC Voice Call */}
         <button
           onClick={() => onStartCall('audio')}
-          className={`p-2 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
+          className={`h-10 w-10 flex-shrink-0 hidden sm:flex items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
           title="Voice Call"
+          aria-label="Start voice call"
         >
           <Phone className="w-4.5 h-4.5 text-violet-300" />
         </button>
@@ -151,7 +156,7 @@ export default function ChatHeader({
         {/* Notification Alert Toggle */}
         <button
           onClick={onToggleNotifications}
-          className={`p-2 rounded-xl transition-all ${notificationsEnabled
+          className={`hidden sm:flex h-10 w-10 items-center justify-center rounded-xl transition-all ${notificationsEnabled
               ? 'text-amber-400 hover:bg-amber-400/10'
               : isDark
                 ? 'text-violet-400/60 hover:text-violet-200 hover:bg-violet-800/40'
@@ -163,17 +168,18 @@ export default function ChatHeader({
         </button>
 
         {/* Multi-Theme Wallpaper Selector */}
-        <div className="relative">
+        <div className="relative hidden sm:block">
           <button
             onClick={() => setShowWallpaperMenu(!showWallpaperMenu)}
-            className={`p-2 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
+            className={`h-10 w-10 flex-shrink-0 flex items-center justify-center rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
             title="Chat Wallpaper Theme"
+            aria-label="Choose chat wallpaper"
           >
             <Palette className="w-4.5 h-4.5 text-violet-300" />
           </button>
 
           {showWallpaperMenu && (
-            <div className={`absolute right-0 top-full mt-2 w-56 border rounded-2xl p-2 shadow-2xl z-50 animate-fade-in backdrop-blur-xl ${isDark ? 'bg-[#16123a] border-violet-500/30' : 'bg-white border-slate-200'
+            <div className={`hidden sm:block absolute right-0 top-full mt-2 w-56 border rounded-2xl p-2 shadow-2xl z-50 animate-fade-in backdrop-blur-xl ${isDark ? 'bg-[#16123a] border-violet-500/30' : 'bg-white border-slate-200'
               }`}>
               <div className={`text-[11px] font-semibold uppercase tracking-wider px-2 py-1 ${isDark ? 'text-violet-300/80' : 'text-slate-500'
                 }`}>
@@ -212,17 +218,29 @@ export default function ChatHeader({
         {/* Fullscreen Toggle (great for mobile) */}
         <button
           onClick={toggleFullscreen}
-          className={`p-2 rounded-xl active:scale-95 transition-all hidden sm:flex ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
+          className={`h-10 w-10 rounded-xl active:scale-95 transition-all hidden sm:flex items-center justify-center ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
           title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >
           {isFullscreen ? <Minimize className="w-4.5 h-4.5" /> : <Maximize className="w-4.5 h-4.5" />}
         </button>
 
         {/* Settings */}
+        <a
+          href="https://meet.google.com/new"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`hidden lg:flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${isDark ? 'text-violet-200 hover:bg-violet-800/40' : 'text-slate-600 hover:bg-violet-100'}`}
+          aria-label="Open Google Meet in a new tab"
+        >
+          <ExternalLink className="h-4 w-4" />
+          Meet
+        </a>
+
         <button
           onClick={onOpenSettings}
-          className={`p-2 rounded-xl active:scale-95 transition-all ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
+          className={`hidden sm:flex h-10 w-10 rounded-xl active:scale-95 transition-all items-center justify-center ${isDark ? 'text-violet-200 hover:text-white hover:bg-violet-800/40' : 'text-slate-600 hover:text-violet-700 hover:bg-violet-100'}`}
           title="Settings"
+          aria-label="Settings"
         >
           <Settings className="w-4.5 h-4.5" />
         </button>
@@ -230,11 +248,110 @@ export default function ChatHeader({
         {/* Panic / Tasks Exit */}
         <button
           onClick={onPanicExit}
-          className="p-2 rounded-xl text-rose-400 hover:bg-rose-500/20 active:scale-95 transition-all"
+          className="hidden sm:flex h-10 w-10 rounded-xl text-rose-400 hover:bg-rose-500/20 active:scale-95 transition-all items-center justify-center"
           title="Quick Exit"
+          aria-label="Quick Exit"
         >
           <ShieldAlert className="w-4.5 h-4.5" />
         </button>
+
+        <button
+          type="button"
+          onClick={() => setShowMobileMenu((open) => !open)}
+          className={`h-10 w-10 flex-shrink-0 flex lg:hidden items-center justify-center rounded-xl ${isDark ? 'text-violet-200 hover:bg-violet-800/40' : 'text-slate-600 hover:bg-violet-100'}`}
+          aria-label="More chat options"
+          aria-expanded={showMobileMenu}
+          aria-controls="mobile-chat-options"
+        >
+          <MoreHorizontal className="h-5 w-5" />
+        </button>
+
+        {showMobileMenu && (
+          <div
+            id="mobile-chat-options"
+            className={`absolute right-2 top-[calc(100%+0.5rem)] z-50 max-h-[min(70dvh,32rem)] w-64 overflow-y-auto rounded-2xl border p-2 shadow-2xl backdrop-blur-xl lg:hidden ${isDark ? 'border-violet-500/30 bg-[#16123a]' : 'border-slate-200 bg-white'}`}
+          >
+            <button
+              type="button"
+              onClick={() => { onStartCall('audio'); setShowMobileMenu(false); }}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+            >
+              <Phone className="h-4 w-4" />
+              Start voice call
+            </button>
+            <button
+              type="button"
+              onClick={() => { onToggleNotifications(); setShowMobileMenu(false); }}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+            >
+              {notificationsEnabled ? <Bell className="h-4 w-4 text-amber-400" /> : <BellOff className="h-4 w-4" />}
+              {notificationsEnabled ? 'Turn notifications off' : 'Turn notifications on'}
+            </button>
+            <a
+              href="https://meet.google.com/new"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setShowMobileMenu(false)}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+            >
+              <ExternalLink className="h-4 w-4" />
+              Open Google Meet
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowWallpaperMenu((open) => !open)}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+              aria-expanded={showWallpaperMenu}
+            >
+              <Palette className="h-4 w-4" />
+              Chat wallpaper
+            </button>
+            {showWallpaperMenu && (
+              <div className="space-y-1 px-2 pb-2">
+                {WALLPAPERS.map((wp) => (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectWallpaper(wp.id);
+                      setShowWallpaperMenu(false);
+                      setShowMobileMenu(false);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs ${activeWallpaper === wp.id ? 'bg-violet-600 text-white' : isDark ? 'text-violet-200 hover:bg-violet-800/30' : 'text-slate-700 hover:bg-violet-50'}`}
+                  >
+                    <span className="h-3.5 w-3.5 rounded-full border border-violet-400/40" style={{ backgroundColor: wp.previewColor }} />
+                    {wp.name}
+                    {activeWallpaper === wp.id && <Check className="ml-auto h-3.5 w-3.5" />}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => { toggleFullscreen(); setShowMobileMenu(false); }}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+            >
+              {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+              {isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { onOpenSettings(); setShowMobileMenu(false); }}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'}`}
+            >
+              <Settings className="h-4 w-4" />
+              Settings
+            </button>
+            <button
+              type="button"
+              onClick={() => { onPanicExit(); setShowMobileMenu(false); }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-rose-500 hover:bg-rose-500/10"
+            >
+              <ShieldAlert className="h-4 w-4" />
+              Quick exit
+            </button>
+          </div>
+        )}
       </div>
 
       {searchOpen && (

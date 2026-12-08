@@ -25,8 +25,11 @@ export default function MessageInfoModal({ isOpen, message, onClose, theme }) {
   };
 
   const sentTime = formatDetailedDate(message.createdAt);
-  const deliveredTime = formatDetailedDate(message.deliveredAt);
   const readTime = formatDetailedDate(message.readAt);
+  const deliveredTime = formatDetailedDate(message.deliveredAt)
+    || (message.status === 'read' ? readTime : null);
+  const hasBeenRead = message.status === 'read' || Boolean(readTime);
+  const hasBeenDelivered = ['delivered', 'read'].includes(message.status) || Boolean(deliveredTime);
 
   return (
     <div className={`fixed inset-0 z-50 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in ${
@@ -73,16 +76,16 @@ export default function MessageInfoModal({ isOpen, message, onClose, theme }) {
             isDark ? 'bg-[#19153b]/80 border-violet-500/20' : 'bg-slate-50 border-slate-200'
           }`}>
             <div className="mt-0.5">
-              <CheckCheck className={`w-4 h-4 ${readTime ? 'text-cyan-400 font-bold' : 'text-slate-600'}`} />
+              <CheckCheck className={`w-4 h-4 ${hasBeenRead ? 'text-cyan-400 font-bold' : 'text-slate-600'}`} />
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between">
                 <span className={`font-semibold ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>Read</span>
                 <span className="text-[11px] text-cyan-300 font-mono">
-                  {readTime ? readTime : '---'}
+                  {readTime || (hasBeenRead ? 'Time unavailable' : '---')}
                 </span>
               </div>
-              {!readTime && (
+              {!hasBeenRead && (
                 <span className={`text-[10px] block mt-0.5 ${isDark ? 'text-violet-400/60' : 'text-slate-500'}`}>
                   Not read yet
                 </span>
@@ -95,16 +98,16 @@ export default function MessageInfoModal({ isOpen, message, onClose, theme }) {
             isDark ? 'bg-[#19153b]/80 border-violet-500/20' : 'bg-slate-50 border-slate-200'
           }`}>
             <div className="mt-0.5">
-              <CheckCheck className={`w-4 h-4 ${deliveredTime ? 'text-violet-300' : 'text-slate-600'}`} />
+              <CheckCheck className={`w-4 h-4 ${hasBeenDelivered ? 'text-violet-300' : 'text-slate-600'}`} />
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between">
                 <span className={`font-semibold ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>Delivered</span>
                 <span className={`text-[11px] font-mono ${isDark ? 'text-violet-300' : 'text-slate-600'}`}>
-                  {deliveredTime ? deliveredTime : '---'}
+                  {deliveredTime || (hasBeenDelivered ? 'Time unavailable' : '---')}
                 </span>
               </div>
-              {!deliveredTime && (
+              {!hasBeenDelivered && (
                 <span className={`text-[10px] block mt-0.5 ${isDark ? 'text-violet-400/60' : 'text-slate-500'}`}>
                   Not delivered yet
                 </span>

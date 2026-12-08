@@ -179,6 +179,17 @@ export default function ChatHeader({
         >
           <Video className="h-5 w-5" />
         </button>
+        <button
+          type="button"
+          onClick={onPanicExit}
+          className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
+            isDark ? 'text-rose-300 hover:bg-rose-500/15' : 'text-rose-600 hover:bg-rose-50'
+          }`}
+          aria-label="Emergency exit"
+          title="Quick exit"
+        >
+          <ShieldAlert className="h-5 w-5" />
+        </button>
 
         <div className="relative" ref={menuRef}>
           <button
@@ -277,15 +288,6 @@ export default function ChatHeader({
               <button type="button" role="menuitem" onClick={() => { onOpenSettings(); setShowMenu(false); }} className={menuItemClass}>
                 <Settings className="h-4 w-4" />
                 Settings
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={onPanicExit}
-                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-rose-600 transition-colors hover:bg-rose-50"
-              >
-                <ShieldAlert className="h-4 w-4" />
-                Quick exit
               </button>
             </div>
           )}

@@ -274,13 +274,21 @@ const setupSocketHandlers = (io) => {
         if (mongoose.connection.readyState === 1) {
           await Message.updateMany(
             { receiver: userId, sender: partnerId, status: { $ne: 'read' } },
-            { status: 'read', readAt: readTime, deliveredAt: readTime }
+            [
+              {
+                $set: {
+                  status: 'read',
+                  readAt: { $ifNull: ['$readAt', readTime] },
+                  deliveredAt: { $ifNull: ['$deliveredAt', readTime] },
+                },
+              },
+            ]
           );
         }
         memoryStore.messages.forEach((m) => {
           if (m.receiver === userId && m.sender === partnerId && m.status !== 'read') {
             m.status = 'read';
-            m.readAt = readTime;
+            if (!m.readAt) m.readAt = readTime;
             if (!m.deliveredAt) m.deliveredAt = readTime;
           }
         });
@@ -300,35 +308,68 @@ const setupSocketHandlers = (io) => {
     socket.on('message_delivered', async ({ messageId }) => {
       try {
         const dTime = new Date();
+        let changed = false;
         if (mongoose.connection.readyState === 1) {
-          try {
-            await Message.findByIdAndUpdate(messageId, { status: 'delivered', deliveredAt: dTime });
-          } catch {}
+          const result = await Message.updateOne(
+            { _id: messageId, sender: partnerId, receiver: userId, status: 'sent' },
+            { $set: { status: 'delivered', deliveredAt: dTime } }
+          );
+          changed = result.modifiedCount > 0;
         }
-        const m = memoryStore.messages.find((item) => item._id?.toString() === messageId);
-        if (m && m.status === 'sent') {
+        const m = memoryStore.messages.find((item) =>
+          item._id?.toString() === messageId
+          && item.sender === partnerId
+          && item.receiver === userId
+        );
+        if (m?.status === 'sent') {
           m.status = 'delivered';
           m.deliveredAt = dTime;
+          changed = true;
         }
-        io.to(roomId).emit('message_status_updated', { messageId, status: 'delivered', deliveredAt: dTime });
-      } catch (err) {}
+        if (changed) {
+          io.to(roomId).emit('message_status_updated', { messageId, status: 'delivered', deliveredAt: dTime });
+        }
+      } catch (err) {
+        console.warn('Message delivery update failed:', err.message);
+      }
     });
 
     socket.on('message_read', async ({ messageId }) => {
       try {
         const rTime = new Date();
+        let changed = false;
         if (mongoose.connection.readyState === 1) {
-          try {
-            await Message.findByIdAndUpdate(messageId, { status: 'read', readAt: rTime });
-          } catch {}
+          const result = await Message.updateOne(
+            { _id: messageId, sender: partnerId, receiver: userId },
+            [
+              {
+                $set: {
+                  status: 'read',
+                  readAt: { $ifNull: ['$readAt', rTime] },
+                  deliveredAt: { $ifNull: ['$deliveredAt', rTime] },
+                },
+              },
+            ]
+          );
+          changed = result.matchedCount > 0;
         }
-        const m = memoryStore.messages.find((item) => item._id?.toString() === messageId);
+        const m = memoryStore.messages.find((item) =>
+          item._id?.toString() === messageId
+          && item.sender === partnerId
+          && item.receiver === userId
+        );
         if (m) {
           m.status = 'read';
-          m.readAt = rTime;
+          if (!m.readAt) m.readAt = rTime;
+          if (!m.deliveredAt) m.deliveredAt = rTime;
+          changed = true;
         }
-        io.to(roomId).emit('message_status_updated', { messageId, status: 'read', readAt: rTime });
-      } catch (err) {}
+        if (changed) {
+          io.to(roomId).emit('message_status_updated', { messageId, status: 'read', readAt: rTime });
+        }
+      } catch (err) {
+        console.warn('Message read update failed:', err.message);
+      }
     });
 
     // 4. Delete Message for Everyone

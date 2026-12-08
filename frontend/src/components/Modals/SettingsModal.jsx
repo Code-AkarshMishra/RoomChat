@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { 
+  Bell,
+  BellOff,
   X, 
   User, 
   Camera, 
@@ -29,6 +31,10 @@ export default function SettingsModal({
   theme,
   onToggleTheme,
   onPanicExit,
+  notificationsEnabled,
+  backgroundNotificationsEnabled,
+  isUpdatingNotifications,
+  onToggleNotifications,
   notificationPreviewEnabled,
   onToggleNotificationPreview,
 }) {
@@ -43,6 +49,8 @@ export default function SettingsModal({
   if (!isOpen) return null;
 
   const isDark = theme === 'dark';
+  const supportsNotifications = typeof Notification !== 'undefined';
+  const notificationPermission = supportsNotifications ? Notification.permission : 'unsupported';
 
   const handleAvatarUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -215,6 +223,42 @@ export default function SettingsModal({
               className={`p-2 rounded-xl border flex items-center gap-2 text-xs ${isDark ? 'bg-[#19153b] border-violet-500/30 text-violet-200 hover:bg-[#231d52]' : 'bg-slate-100 border-slate-200 text-slate-700'}`}
             >
               {isDark ? <><Sun className="w-3.5 h-3.5 text-amber-300" /> Light Mode</> : <><Moon className="w-3.5 h-3.5" /> Dark Mode</>}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <span className={`text-xs font-medium ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>
+                Desktop notifications
+              </span>
+              <p className={`text-[10px] mt-0.5 ${isDark ? 'text-violet-400/70' : 'text-slate-500'}`}>
+                {!supportsNotifications
+                  ? 'This browser does not support notifications.'
+                  : notificationPermission === 'denied'
+                    ? 'Blocked by browser settings. Allow notifications for this site first.'
+                    : backgroundNotificationsEnabled
+                      ? 'Browser and background alerts are ready.'
+                      : notificationsEnabled
+                        ? 'Alerts work while RoomChat is open. Background alerts need HTTPS and server push keys.'
+                        : 'Off. Turn on to request browser permission.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notificationsEnabled}
+              disabled={!supportsNotifications || isUpdatingNotifications}
+              onClick={onToggleNotifications}
+              className={`flex h-6 w-11 flex-shrink-0 items-center rounded-full p-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                notificationsEnabled ? 'bg-violet-600' : isDark ? 'bg-slate-700' : 'bg-slate-300'
+              }`}
+              aria-label="Desktop notifications"
+            >
+              <span className={`flex h-4 w-4 items-center justify-center rounded-full bg-white text-violet-600 transition-transform ${
+                notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}>
+                {notificationsEnabled ? <Bell className="h-2.5 w-2.5" /> : <BellOff className="h-2.5 w-2.5" />}
+              </span>
             </button>
           </div>
 

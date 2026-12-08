@@ -658,9 +658,9 @@ function MessageBubble({
           </span>
           {isOwn && (
             <span className="ml-0.5" title={`Message ${message.status || 'sent'}`}>
-              {message.status === 'sent' && <Check className="w-3.5 h-3.5 text-violet-300/60" />}
-              {message.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5 text-violet-300/80" />}
-              {message.status === 'read' && <CheckCheck className="w-3.5 h-3.5 text-cyan-400 font-bold drop-shadow-[0_0_3px_#22d3ee]" />}
+              {message.status === 'sent' && <Check className="h-3.5 w-3.5 text-slate-200/75" aria-label="Sent" />}
+              {message.status === 'delivered' && <CheckCheck className="h-3.5 w-3.5 text-slate-100" aria-label="Delivered" />}
+              {message.status === 'read' && <CheckCheck className="h-3.5 w-3.5 text-sky-300 drop-shadow-[0_0_3px_#38bdf8]" aria-label="Read" />}
             </span>
           )}
         </div>

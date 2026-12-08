@@ -33,6 +33,41 @@ const mergeMessagePages = (olderMessages, currentMessages) => {
   });
 };
 
+const messageStatusRank = { sent: 0, delivered: 1, read: 2 };
+
+const mergeMessageStatus = (currentMessage, incomingMessage) => {
+  const status = (messageStatusRank[incomingMessage.status] ?? -1) >= (messageStatusRank[currentMessage.status] ?? -1)
+    ? incomingMessage.status
+    : currentMessage.status;
+  const readAt = incomingMessage.readAt || currentMessage.readAt || null;
+  const deliveredAt = incomingMessage.deliveredAt
+    || currentMessage.deliveredAt
+    || (status === 'read' ? readAt : null);
+
+  return {
+    ...currentMessage,
+    ...incomingMessage,
+    status,
+    ...(readAt ? { readAt } : {}),
+    ...(deliveredAt ? { deliveredAt } : {}),
+  };
+};
+
+const mergeMessageCollections = (baseMessages, currentMessages) => {
+  const currentByKey = new Map();
+  currentMessages.forEach((message) => {
+    [message.clientTempId, message._id].filter(Boolean).forEach((key) => currentByKey.set(key, message));
+  });
+  const mergedBase = baseMessages.map((message) => {
+    const currentMessage = [message.clientTempId, message._id]
+      .filter(Boolean)
+      .map((key) => currentByKey.get(key))
+      .find(Boolean);
+    return currentMessage ? mergeMessageStatus(message, currentMessage) : message;
+  });
+  return mergeMessagePages(mergedBase, currentMessages);
+};
+
 export default function ChatApp({ sessionUser, initialPartner, onPanicExit, theme, onToggleTheme }) {
   const [currentUser, setCurrentUser] = useState(sessionUser);
   const [partner, setPartner] = useState(initialPartner);
@@ -51,6 +86,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const hasMoreMessagesRef = useRef(hasMoreMessages);
   const [searchResults, setSearchResults] = useState(null);
   const [replyingTo, setReplyingTo] = useState(null);
+  const [infoModalMessageId, setInfoModalMessageId] = useState(null);
 
   // Multi-theme wallpaper
   const [activeWallpaper, setActiveWallpaper] = useState(() => {
@@ -59,10 +95,15 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
 
   // Browser Notifications toggle
   const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
-    return localStorage.getItem('roomchat_notifications') === 'true';
+    return localStorage.getItem('roomchat_notifications') === 'true'
+      && typeof Notification !== 'undefined'
+      && Notification.permission === 'granted';
   });
+  const [backgroundNotificationsEnabled, setBackgroundNotificationsEnabled] = useState(false);
+  const [isUpdatingNotifications, setIsUpdatingNotifications] = useState(false);
   const [notificationPreviewEnabled, setNotificationPreviewEnabled] = useState(() => {
-    return localStorage.getItem('roomchat_notification_preview') === 'true';
+    return sessionUser.notificationPreferences?.showMessagePreview
+      ?? localStorage.getItem('roomchat_notification_preview') === 'true';
   });
 
   useEffect(() => {
@@ -99,7 +140,10 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   const [cameraOpen, setCameraOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState(null);
-  const [infoModalMessage, setInfoModalMessage] = useState(null);
+  const infoModalMessage = infoModalMessageId
+    ? messages.find((message) => String(message._id) === String(infoModalMessageId))
+      || searchResults?.find((message) => String(message._id) === String(infoModalMessageId))
+    : null;
 
   // Wallpaper change handler
   const handleSelectWallpaper = (wpId) => {
@@ -123,53 +167,52 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
 
   // Toggle browser push notifications (tab + background via Service Worker)
   const handleToggleNotifications = async () => {
-    if (!('Notification' in window)) {
-      alert('This browser does not support desktop notifications.');
-      return;
-    }
-
-    if (notificationsEnabled) {
-      // Turn OFF
-      setNotificationsEnabled(false);
-      localStorage.setItem('roomchat_notifications', 'false');
-      const token = getAuthToken();
-      if (token) unsubscribeFromPush(token);
-      return;
-    }
-
-    // Turn ON — request permission
-    let perm;
+    if (isUpdatingNotifications) return;
+    setIsUpdatingNotifications(true);
     try {
-      perm = Notification.permission !== 'granted'
+      if (!('Notification' in window)) {
+        alert('This browser does not support desktop notifications.');
+        return;
+      }
+
+      if (notificationsEnabled) {
+        setNotificationsEnabled(false);
+        setBackgroundNotificationsEnabled(false);
+        localStorage.setItem('roomchat_notifications', 'false');
+        const token = getAuthToken();
+        if (token) await unsubscribeFromPush(token);
+        return;
+      }
+
+      const permission = Notification.permission !== 'granted'
         ? await Notification.requestPermission()
         : 'granted';
-    } catch (error) {
-      console.error('Could not request notification permission:', error);
-      alert('Could not request notification permission. Check your browser settings and try again.');
-      return;
-    }
+      if (permission !== 'granted') {
+        alert('Notification permission was denied. Allow notifications for this site in your browser settings.');
+        return;
+      }
 
-    if (perm === 'granted') {
       setNotificationsEnabled(true);
       localStorage.setItem('roomchat_notifications', 'true');
 
-      // Subscribe to web push (background notifications)
       const token = getAuthToken();
-      if (token) {
-        const ok = await subscribeToPush(token);
-        showMessageNotification({
-          title: 'RoomChat',
-          body: ok
-            ? 'Notifications enabled, including background alerts.'
-            : 'Notifications enabled while RoomChat is open. Background alerts are unavailable.',
-          icon: partner?.avatarUrl || '/favicon.svg',
-        });
-        if (!ok) {
-          alert('RoomChat notifications are enabled while the app is open. For alerts when it is closed, configure HTTPS and backend VAPID keys.');
-        }
+      const pushReady = token ? await subscribeToPush(token) : false;
+      setBackgroundNotificationsEnabled(pushReady);
+      await showMessageNotification({
+        title: 'RoomChat',
+        body: pushReady
+          ? 'Notifications enabled, including background alerts.'
+          : 'Notifications enabled while RoomChat is open. Background alerts are unavailable.',
+        icon: partner?.avatarUrl || '/favicon.svg',
+      });
+      if (!pushReady) {
+        alert('RoomChat alerts are enabled while it is open. Background alerts need HTTPS and configured server push keys.');
       }
-    } else {
-      alert('Notification permission was denied in your browser settings.');
+    } catch (error) {
+      console.error('Could not update notification settings:', error);
+      alert('Could not update notification settings. Check your browser permissions and try again.');
+    } finally {
+      setIsUpdatingNotifications(false);
     }
   };
 
@@ -179,7 +222,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       try {
         const msgRes = await apiGetMessages(MESSAGE_PAGE_SIZE);
         if (msgRes.success) {
-          setMessages(msgRes.messages || []);
+          setMessages((currentMessages) => mergeMessageCollections(msgRes.messages || [], currentMessages));
           setHasMoreMessages(Boolean(msgRes.hasMore));
         }
       } catch (err) {
@@ -201,6 +244,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     const handleSocketConnect = () => {
       setConnectionStatus('connected');
       setLastSyncAt(new Date());
+      socket.emit('mark_all_read');
     };
     const handleSocketDisconnect = () => setConnectionStatus('disconnected');
     const handleSocketError = (error) => {
@@ -229,9 +273,6 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       }
     });
 
-    // Mark messages as read on connect
-    socket.emit('mark_all_read');
-
     // Incoming new message
     socket.on('receive_message', (newMsg) => {
       setLastSyncAt(new Date());
@@ -245,11 +286,16 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
           );
           if (matchIndex !== -1) {
             const next = [...prev];
-            next[matchIndex] = receivedMessage;
+            next[matchIndex] = mergeMessageStatus(prev[matchIndex], receivedMessage);
             return next;
           }
         }
-        if (prev.some((m) => m._id === newMsg._id)) return prev;
+        const existingIndex = prev.findIndex((message) => message._id === newMsg._id);
+        if (existingIndex !== -1) {
+          const next = [...prev];
+          next[existingIndex] = mergeMessageStatus(prev[existingIndex], receivedMessage);
+          return next;
+        }
         return [...prev, receivedMessage];
       });
 
@@ -307,6 +353,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     // Entire Chat Cleared
     socket.on('chat_cleared', () => {
       setMessages([]);
+      setHasMoreMessages(false);
+      setSearchResults(null);
+      setInfoModalMessageId(null);
     });
 
     // Message Reaction Updated
@@ -327,32 +376,24 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
 
     // Single message status tick update (sent -> delivered -> read)
     socket.on('message_status_updated', ({ messageId, status, readAt, deliveredAt }) => {
-      setMessages((prev) =>
-        prev.map((m) => {
-          if (m._id === messageId || m.clientTempId === messageId) {
-            const updates = { status };
-            if (readAt) updates.readAt = readAt;
-            if (deliveredAt) updates.deliveredAt = deliveredAt;
-            return { ...m, ...updates };
-          }
-          return m;
-        })
-      );
+      const update = (items) => items.map((message) => (
+        message._id === messageId || message.clientTempId === messageId
+          ? mergeMessageStatus(message, { status, readAt, deliveredAt })
+          : message
+      ));
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
     });
 
     // Bulk status update (e.g. partner comes online -> all delivered; partner reads chat -> all read)
     socket.on('messages_status_bulk_update', ({ receiver, status, readAt, deliveredAt }) => {
-      setMessages((prev) =>
-        prev.map((m) => {
-          if (m.receiver?.toLowerCase() === receiver?.toLowerCase()) {
-            const updates = { status };
-            if (readAt && (status === 'read' || !m.readAt)) updates.readAt = readAt;
-            if (deliveredAt && !m.deliveredAt) updates.deliveredAt = deliveredAt;
-            return { ...m, ...updates };
-          }
-          return m;
-        })
-      );
+      const update = (items) => items.map((message) => (
+        message.receiver?.toLowerCase() === receiver?.toLowerCase()
+          ? mergeMessageStatus(message, { status, readAt, deliveredAt })
+          : message
+      ));
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
     });
 
     // Typing
@@ -370,6 +411,8 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         )
       );
     });
+
+    if (socket.connected) socket.emit('mark_all_read');
 
     return () => {
       socket.off('connect', handleSocketConnect);
@@ -425,7 +468,12 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       }
       setMessages((prev) => prev.map((message) =>
         message.clientTempId === tempId
-          ? { ...response.message, clientTempId: tempId, sendState: 'sent', isOptimistic: false }
+          ? mergeMessageStatus(message, {
+              ...response.message,
+              clientTempId: tempId,
+              sendState: 'sent',
+              isOptimistic: false,
+            })
           : message
       ));
     });
@@ -461,7 +509,12 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       }
       setMessages((prev) => prev.map((item) =>
         item.clientTempId === message.clientTempId
-          ? { ...response.message, clientTempId: message.clientTempId, sendState: 'sent', isOptimistic: false }
+          ? mergeMessageStatus(item, {
+              ...response.message,
+              clientTempId: message.clientTempId,
+              sendState: 'sent',
+              isOptimistic: false,
+            })
           : item
       ));
     });
@@ -722,7 +775,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   }, []);
 
   const handleImageClick = useCallback((url) => setLightboxImageUrl(url), []);
-  const handleOpenInfo = useCallback((message) => setInfoModalMessage(message), []);
+  const handleOpenInfo = useCallback((message) => setInfoModalMessageId(message._id), []);
 
   return (
     <div className={`fixed inset-0 h-[100dvh] max-h-[100dvh] w-full flex flex-col justify-between overflow-hidden transition-colors ${
@@ -825,6 +878,10 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         theme={theme}
         onToggleTheme={onToggleTheme}
         onPanicExit={onPanicExit}
+        notificationsEnabled={notificationsEnabled}
+        backgroundNotificationsEnabled={backgroundNotificationsEnabled}
+        isUpdatingNotifications={isUpdatingNotifications}
+        onToggleNotifications={handleToggleNotifications}
         notificationPreviewEnabled={notificationPreviewEnabled}
         onToggleNotificationPreview={handleToggleNotificationPreview}
       />
@@ -839,7 +896,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       <MessageInfoModal
         isOpen={Boolean(infoModalMessage)}
         message={infoModalMessage}
-        onClose={() => setInfoModalMessage(null)}
+        onClose={() => setInfoModalMessageId(null)}
         theme={theme}
       />
     </div>

@@ -102,6 +102,7 @@ const getMessages = async (req, res) => {
     const safeMessages = messages.map((m) => {
       if (m.receiver === userId && m.sender === partnerId && m.status === 'sent') {
         m.status = 'delivered';
+        m.deliveredAt = m.deliveredAt || fetchNow;
         m.deliveredAt = fetchNow;
       }
       if (m.isBurnNote && m.isBurned) {

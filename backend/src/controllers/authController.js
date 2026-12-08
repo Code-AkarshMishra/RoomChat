@@ -257,6 +257,9 @@ const loginStep2 = async (req, res) => {
         partnerId: user.partnerId,
         lastSeen: user.lastSeen || null,
         lastLogin: now,
+        notificationPreferences: {
+          showMessagePreview: Boolean(user.notificationPreferences?.showMessagePreview),
+        },
         vibeStatus: user.vibeStatus,
       },
       partner: partner || {

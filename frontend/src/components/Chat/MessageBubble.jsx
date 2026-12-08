@@ -17,11 +17,173 @@ import {
   Pin,
   Edit2,
   MoreHorizontal,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 
 const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 
-const renderTextWithLinks = (text) => text.split(/(https?:\/\/[^\s]+)/gi).map((part, index) => {
+function MessageLink({ href, children, isDark }) {
+  const [menuPosition, setMenuPosition] = useState(null);
+  const [showIncognitoHelp, setShowIncognitoHelp] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('idle');
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuPosition && !showIncognitoHelp) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (menuPosition && !menuRef.current?.contains(event.target)) setMenuPosition(null);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        setMenuPosition(null);
+        setShowIncognitoHelp(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [menuPosition, showIncognitoHelp]);
+
+  const handleClick = (event) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const width = 224;
+    const height = 104;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const top = rect.bottom + height + 8 <= window.innerHeight
+      ? rect.bottom + 8
+      : Math.max(8, rect.top - height - 8);
+    setMenuPosition({ left, top });
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(href);
+      setCopyStatus('copied');
+    } catch (error) {
+      console.warn('Could not copy link automatically:', error);
+      setCopyStatus('manual');
+    }
+  };
+
+  const openIncognitoHelp = async () => {
+    setMenuPosition(null);
+    setShowIncognitoHelp(true);
+    setCopyStatus('copying');
+    try {
+      await navigator.clipboard.writeText(href);
+      setCopyStatus('copied');
+    } catch (error) {
+      console.warn('Could not copy link automatically:', error);
+      setCopyStatus('manual');
+    }
+  };
+
+  return (
+    <>
+      <a
+        href={href}
+        onClick={handleClick}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="break-all underline underline-offset-2 decoration-white/40 hover:decoration-current"
+      >
+        {children}
+      </a>
+      {menuPosition && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          className={`fixed z-[100] w-56 rounded-xl border p-1.5 shadow-2xl ${
+            isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-800'
+          }`}
+          style={{ left: menuPosition.left, top: menuPosition.top }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              window.open(href, '_blank', 'noopener,noreferrer');
+              setMenuPosition(null);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-violet-500/10"
+          >
+            <ExternalLink className="h-4 w-4" /> Open in new tab
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={openIncognitoHelp}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-violet-500/10"
+          >
+            <ExternalLink className="h-4 w-4" /> Open in incognito
+          </button>
+        </div>,
+        document.body
+      )}
+      {showIncognitoHelp && createPortal(
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowIncognitoHelp(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="incognito-link-title"
+            className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl ${
+              isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="incognito-link-title" className="text-sm font-semibold">Open in a private window</h2>
+                <p className={`mt-2 text-sm leading-5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                  Your browser does not let websites launch Incognito or Private windows. Open one from your browser menu, then paste this link.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIncognitoHelp(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-500/10"
+                aria-label="Close private window instructions"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className={`mt-3 break-all rounded-lg p-2 text-xs ${
+              isDark ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-700'
+            }`}>
+              {href}
+            </p>
+            <button
+              type="button"
+              onClick={copyLink}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+            >
+              <Copy className="h-4 w-4" />
+              {copyStatus === 'copied' ? 'Link copied' : copyStatus === 'copying' ? 'Copying…' : 'Copy link'}
+            </button>
+            {copyStatus === 'manual' && (
+              <p role="status" className="mt-2 text-center text-xs text-amber-700 dark:text-amber-300">
+                Copy the link above manually, then paste it in your private window.
+              </p>
+            )}
+          </section>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
+const renderTextWithLinks = (text, isDark) => text.split(/(https?:\/\/[^\s]+)/gi).map((part, index) => {
   if (!/^https?:\/\//i.test(part)) return part;
   const trailingPunctuation = part.match(/[),.!?;:]+$/)?.[0] || '';
   const href = part.slice(0, part.length - trailingPunctuation.length);
@@ -33,9 +195,7 @@ const renderTextWithLinks = (text) => text.split(/(https?:\/\/[^\s]+)/gi).map((p
   }
   return (
     <React.Fragment key={`${index}-${href}`}>
-      <a href={href} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2 decoration-white/40 hover:decoration-current">
-        {href}
-      </a>
+      <MessageLink href={href} isDark={isDark}>{href}</MessageLink>
       {trailingPunctuation}
     </React.Fragment>
   );
@@ -751,7 +911,7 @@ function MessageBubble({
             {/* Message Text */}
             {message.text && message.type !== 'sticker' && (
               <p className="select-text whitespace-pre-wrap break-words text-[15px] leading-6 [overflow-wrap:anywhere]">
-                {renderTextWithLinks(message.text)}
+                {renderTextWithLinks(message.text, isDark)}
               </p>
             )}
           </>

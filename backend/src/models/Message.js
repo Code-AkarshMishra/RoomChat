@@ -18,7 +18,7 @@ const messageSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['text', 'image', 'video', 'audio', 'burn_note'],
+      enum: ['text', 'image', 'gif', 'sticker', 'video', 'audio', 'burn_note'],
       default: 'text',
     },
     text: {
@@ -83,6 +83,14 @@ const messageSchema = new mongoose.Schema(
     isBurnNote: {
       type: Boolean,
       default: false,
+    },
+    isViewOnce: {
+      type: Boolean,
+      default: false,
+    },
+    viewOnceViewedAt: {
+      type: Date,
+      default: null,
     },
     burnAfterSeconds: {
       type: Number,

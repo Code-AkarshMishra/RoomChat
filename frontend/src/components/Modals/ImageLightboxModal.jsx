@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, Download } from 'lucide-react';
 
-export default function ImageLightboxModal({ imageUrl, onClose }) {
+export default function ImageLightboxModal({ imageUrl, onClose, allowDownload = true }) {
   if (!imageUrl) return null;
 
   return (
@@ -23,20 +23,24 @@ export default function ImageLightboxModal({ imageUrl, onClose }) {
         <img
           src={imageUrl}
           alt="Enlarged shared media"
+          draggable={allowDownload}
+          onContextMenu={allowDownload ? undefined : (event) => event.preventDefault()}
           className="max-h-[85vh] max-w-full rounded-2xl object-contain shadow-2xl"
         />
 
-        <div className="mt-3 flex items-center gap-3">
-          <a
-            href={imageUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            download
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors"
-          >
-            <Download className="w-4 h-4" /> Open Full Resolution
-          </a>
-        </div>
+        {allowDownload && (
+          <div className="mt-3 flex items-center gap-3">
+            <a
+              href={imageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              download
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors"
+            >
+              <Download className="w-4 h-4" /> Open Full Resolution
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );

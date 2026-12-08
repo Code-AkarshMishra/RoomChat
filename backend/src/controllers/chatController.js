@@ -1,8 +1,77 @@
 const mongoose = require('mongoose');
 const Message = require('../models/Message');
+const Call = require('../models/Call');
 const User = require('../models/User');
 const { uploadToCloudinary } = require('../config/cloudinary');
 const { memoryStore } = require('./authController');
+
+const readImageResponse = async (response) => {
+  const maxBytes = 50 * 1024 * 1024;
+  const declaredLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('View-once image exceeds the upload limit.');
+  }
+  if (!response.body) throw new Error('View-once media response was empty.');
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error('View-once image exceeds the upload limit.');
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, totalBytes);
+};
+
+const getViewOnceImage = async (mediaUrl, mediaType) => {
+  const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+  if (typeof mediaUrl !== 'string' || mediaUrl.length > 70 * 1024 * 1024) {
+    throw new Error('View-once image exceeds the upload limit or is invalid.');
+  }
+  const dataUrlMatch = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(mediaUrl);
+  if (dataUrlMatch) {
+    const buffer = Buffer.from(dataUrlMatch[2], 'base64');
+    if (buffer.length > 50 * 1024 * 1024) throw new Error('View-once image exceeds the upload limit.');
+    return { buffer, contentType: mediaType === 'gif' ? 'image/gif' : dataUrlMatch[1] };
+  }
+
+  let sourceUrl;
+  try {
+    sourceUrl = new URL(mediaUrl);
+  } catch {
+    throw new Error('View-once media URL is invalid.');
+  }
+  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const expectedPath = `/${cloudName}/image/upload/`;
+  if (
+    !cloudName
+    || sourceUrl.protocol !== 'https:'
+    || sourceUrl.hostname !== 'res.cloudinary.com'
+    || sourceUrl.port
+    || sourceUrl.username
+    || sourceUrl.password
+    || !sourceUrl.pathname.startsWith(expectedPath)
+  ) {
+    throw new Error('View-once media must be hosted by the configured image service.');
+  }
+
+  const upstream = await fetch(sourceUrl, { redirect: 'error' });
+  if (!upstream.ok) throw new Error(`Could not retrieve view-once media (${upstream.status}).`);
+  const contentType = upstream.headers.get('content-type')?.split(';')[0].toLowerCase();
+  if (!allowedTypes.has(contentType)) throw new Error('View-once media is not a supported image format.');
+  const buffer = await readImageResponse(upstream);
+  if (!buffer.length || buffer.length > 50 * 1024 * 1024) {
+    throw new Error('View-once image exceeds the upload limit or is empty.');
+  }
+  return { buffer, contentType: mediaType === 'gif' ? 'image/gif' : contentType };
+};
 
 /**
  * Fetch chat history between the 2 partners
@@ -105,13 +174,24 @@ const getMessages = async (req, res) => {
         m.deliveredAt = m.deliveredAt || fetchNow;
         m.deliveredAt = fetchNow;
       }
+      const safeMessage = m.replyTo
+        ? { ...m, replyTo: { ...m.replyTo, mediaUrl: null } }
+        : m;
       if (m.isBurnNote && m.isBurned) {
         return {
-          ...m,
+          ...safeMessage,
           text: '🔥 This secret note has self-destructed.',
         };
       }
-      return m;
+      if (m.isViewOnce) {
+        return {
+          ...safeMessage,
+          mediaUrl: null,
+          mediaPublicId: null,
+          isViewOnceViewed: Boolean(m.viewOnceViewedAt),
+        };
+      }
+      return safeMessage;
     });
 
     return res.json({
@@ -122,6 +202,121 @@ const getMessages = async (req, res) => {
   } catch (error) {
     console.error('getMessages error:', error);
     return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const viewOnceMedia = async (req, res) => {
+  try {
+    const { messageId } = req.body || {};
+    const { userId, partnerId } = req.user;
+    if (!messageId) {
+      return res.status(400).json({ success: false, message: 'A message ID is required.' });
+    }
+    const useDatabase = mongoose.connection.readyState === 1
+      && mongoose.Types.ObjectId.isValid(messageId);
+
+    const filter = {
+      _id: messageId,
+      sender: partnerId,
+      receiver: userId,
+      type: { $in: ['image', 'gif'] },
+      isViewOnce: true,
+      viewOnceViewedAt: null,
+      mediaUrl: { $ne: null },
+    };
+    let message = null;
+    if (useDatabase) {
+      message = await Message.findOne(filter).select('mediaUrl type').lean();
+    } else {
+      message = memoryStore.messages.find((item) =>
+        String(item._id) === String(messageId)
+        && item.sender === partnerId
+        && item.receiver === userId
+        && ['image', 'gif'].includes(item.type)
+        && item.isViewOnce
+        && !item.viewOnceViewedAt
+        && item.mediaUrl
+      );
+    }
+
+    if (!message?.mediaUrl) {
+      return res.status(410).json({ success: false, message: 'This image was already opened or is no longer available.' });
+    }
+    let image;
+    try {
+      image = await getViewOnceImage(message.mediaUrl, message.type);
+    } catch (error) {
+      console.error('viewOnceMedia source error:', error.message);
+      return res.status(422).json({ success: false, message: 'Could not load this one-view image.' });
+    }
+    if (useDatabase) {
+      const claimed = await Message.findOneAndUpdate(
+        filter,
+        { $set: { viewOnceViewedAt: new Date(), mediaUrl: null, mediaPublicId: null } },
+        { new: false }
+      ).select('_id').lean();
+      if (!claimed) {
+        return res.status(410).json({ success: false, message: 'This image was already opened or is no longer available.' });
+      }
+    } else {
+      const storedMessage = memoryStore.messages.find((item) =>
+        String(item._id) === String(messageId)
+        && item.sender === partnerId
+        && item.receiver === userId
+        && item.isViewOnce
+        && !item.viewOnceViewedAt
+        && item.mediaUrl === message.mediaUrl
+      );
+      if (!storedMessage) {
+        return res.status(410).json({ success: false, message: 'This image was already opened or is no longer available.' });
+      }
+      storedMessage.viewOnceViewedAt = new Date();
+      storedMessage.mediaUrl = null;
+      storedMessage.mediaPublicId = null;
+    }
+
+    res.set({
+      'Cache-Control': 'private, no-store, max-age=0',
+      'Content-Type': image.contentType,
+      'Content-Length': String(image.buffer.length),
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(image.buffer);
+  } catch (error) {
+    console.error('viewOnceMedia error:', error);
+    return res.status(500).json({ success: false, message: 'Could not open this one-view image.' });
+  }
+};
+
+const getCallHistory = async (req, res) => {
+  try {
+    const { userId, partnerId } = req.user;
+    let calls = [];
+    if (mongoose.connection.readyState === 1) {
+      calls = await Call.find({
+        $or: [
+          { caller: userId, receiver: partnerId },
+          { caller: partnerId, receiver: userId },
+        ],
+      })
+        .sort({ startedAt: -1, _id: -1 })
+        .limit(100)
+        .lean();
+    }
+    const seenCallIds = new Set(calls.map((call) => String(call._id)));
+    const memoryCalls = memoryStore.calls.filter((call) =>
+      !seenCallIds.has(String(call._id))
+      && ((call.caller === userId && call.receiver === partnerId)
+        || (call.caller === partnerId && call.receiver === userId))
+    );
+    calls = [...calls, ...memoryCalls]
+      .sort((left, right) => new Date(right.startedAt) - new Date(left.startedAt))
+      .slice(0, 100);
+
+    return res.json({ success: true, calls });
+  } catch (error) {
+    console.error('getCallHistory error:', error);
+    return res.status(500).json({ success: false, message: 'Could not load call history.' });
   }
 };
 
@@ -521,20 +716,42 @@ const updateVibe = async (req, res) => {
 
 const updateNotificationPreferences = async (req, res) => {
   try {
-    const showMessagePreview = Boolean(req.body?.showMessagePreview);
+    const updates = {};
+    if (typeof req.body?.showMessagePreview === 'boolean') {
+      updates.showMessagePreview = req.body.showMessagePreview;
+    }
+    if (typeof req.body?.showCallDetails === 'boolean') {
+      updates.showCallDetails = req.body.showCallDetails;
+    }
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ success: false, message: 'No valid notification preference was provided.' });
+    }
     const { userId } = req.user;
 
+    let preferences = {};
     if (mongoose.connection.readyState === 1) {
-      await User.findOneAndUpdate(
-        { userId },
-        { 'notificationPreferences.showMessagePreview': showMessagePreview }
+      const fields = Object.fromEntries(
+        Object.entries(updates).map(([key, value]) => [`notificationPreferences.${key}`, value])
       );
+      const updatedUser = await User.findOneAndUpdate(
+        { userId },
+        { $set: fields },
+        { new: true }
+      ).select('notificationPreferences').lean();
+      preferences = updatedUser?.notificationPreferences || {};
     } else if (memoryStore.users.has(userId)) {
       const user = memoryStore.users.get(userId);
-      user.notificationPreferences = { showMessagePreview };
+      user.notificationPreferences = { ...user.notificationPreferences, ...updates };
+      preferences = user.notificationPreferences;
     }
 
-    return res.json({ success: true, notificationPreferences: { showMessagePreview } });
+    return res.json({
+      success: true,
+      notificationPreferences: {
+        showMessagePreview: Boolean(preferences.showMessagePreview),
+        showCallDetails: Boolean(preferences.showCallDetails),
+      },
+    });
   } catch (error) {
     console.error('updateNotificationPreferences error:', error);
     return res.status(500).json({ success: false, message: 'Could not save notification preferences.' });
@@ -543,6 +760,8 @@ const updateNotificationPreferences = async (req, res) => {
 
 module.exports = {
   getMessages,
+  getCallHistory,
+  viewOnceMedia,
   clearChatHistory,
   deleteMessage,
   editMessage,

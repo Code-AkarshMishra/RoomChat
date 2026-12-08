@@ -8,6 +8,7 @@ const { JWT_SECRET } = require('../middleware/auth');
 const memoryStore = {
   users: new Map(),
   messages: [],
+  calls: [],
 };
 
 // Initialize in-memory seed users
@@ -35,7 +36,7 @@ const initMemoryUsers = async () => {
     pinHash: p1PinHash,
     partnerId: p2Id,
     avatarUrl: null,
-    notificationPreferences: { showMessagePreview: false },
+    notificationPreferences: { showMessagePreview: false, showCallDetails: false },
     lastSeen: null,
     lastLogin: null,
     vibeStatus: { emoji: '💖', text: 'Thinking of you', updatedAt: new Date() },
@@ -50,7 +51,7 @@ const initMemoryUsers = async () => {
     pinHash: p2PinHash,
     partnerId: p1Id,
     avatarUrl: null,
-    notificationPreferences: { showMessagePreview: false },
+    notificationPreferences: { showMessagePreview: false, showCallDetails: false },
     lastSeen: null,
     lastLogin: null,
     vibeStatus: { emoji: '✨', text: 'Online', updatedAt: new Date() },
@@ -259,6 +260,7 @@ const loginStep2 = async (req, res) => {
         lastLogin: now,
         notificationPreferences: {
           showMessagePreview: Boolean(user.notificationPreferences?.showMessagePreview),
+          showCallDetails: Boolean(user.notificationPreferences?.showCallDetails),
         },
         vibeStatus: user.vibeStatus,
       },
@@ -312,6 +314,10 @@ const getProfile = async (req, res) => {
         lastSeen: user?.lastSeen || null,
         lastLogin: user?.lastLogin || null,
         vibeStatus: user?.vibeStatus || { emoji: '💖', text: 'Active' },
+        notificationPreferences: {
+          showMessagePreview: Boolean(user?.notificationPreferences?.showMessagePreview),
+          showCallDetails: Boolean(user?.notificationPreferences?.showCallDetails),
+        },
       },
       partner: {
         userId: partner?.userId || partnerId,

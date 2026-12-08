@@ -78,6 +78,27 @@ export const apiGetMessages = async (limit = 100, search = '', before = null) =>
   return request(`/api/chat/messages?${params.toString()}`);
 };
 
+export const apiGetCallHistory = async () => request('/api/chat/calls');
+
+export const apiViewOnceMedia = async (messageId) => {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = getAuthToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(`${BASE_URL}/api/chat/view-once`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ messageId }),
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || `Request failed (${response.status})`);
+  }
+  const mediaUrl = URL.createObjectURL(await response.blob());
+  return { success: true, mediaUrl };
+};
+
 // 5. Clear Entire Chat History
 export const apiClearChat = async () => {
   return request('/api/chat/messages', {

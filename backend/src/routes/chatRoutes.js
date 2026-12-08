@@ -4,6 +4,8 @@ const { requireAuth } = require('../middleware/auth');
 const { upload } = require('../config/cloudinary');
 const {
   getMessages,
+  getCallHistory,
+  viewOnceMedia,
   clearChatHistory,
   deleteMessage,
   editMessage,
@@ -20,6 +22,8 @@ const { saveSubscription, removeSubscription, getVapidPublicKey } = require('../
 router.use(requireAuth);
 
 router.get('/messages', getMessages);
+router.get('/calls', getCallHistory);
+router.post('/view-once', viewOnceMedia);
 router.delete('/messages', clearChatHistory);
 router.delete('/messages/:messageId', deleteMessage);
 router.put('/messages/:messageId', editMessage);

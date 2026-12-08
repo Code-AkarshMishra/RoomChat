@@ -45,14 +45,14 @@ export const showMessageNotification = async ({ title, body, icon }) => {
       const registration = await navigator.serviceWorker.ready;
       await registration.showNotification(title, {
         body,
-        icon: icon || '/favicon.svg',
+        icon: icon || '/roomchat-notification.svg',
         tag: 'roomchat_msg',
         data: { url: '/' },
       });
       return;
     }
 
-    new Notification(title, { body, icon: icon || '/favicon.svg', tag: 'roomchat_msg' });
+    new Notification(title, { body, icon: icon || '/roomchat-notification.svg', tag: 'roomchat_msg' });
   } catch (err) {
     console.warn('[Push] Could not show message notification:', err);
   }

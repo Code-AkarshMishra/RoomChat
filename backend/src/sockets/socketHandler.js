@@ -1,12 +1,142 @@
 const mongoose = require('mongoose');
 const { verifySocketToken } = require('../middleware/auth');
 const Message = require('../models/Message');
+const Call = require('../models/Call');
 const User = require('../models/User');
 const { memoryStore } = require('../controllers/authController');
 const { sendPushNotification } = require('../utils/webPush');
 
+const sanitizeMessageForClient = (message) => ({
+  ...message,
+  ...(message.replyTo ? { replyTo: { ...message.replyTo, mediaUrl: null } } : {}),
+  ...(message.isViewOnce
+    ? {
+      mediaUrl: null,
+      mediaPublicId: null,
+      isViewOnceViewed: Boolean(message.viewOnceViewedAt),
+    }
+    : {}),
+});
+
 // Map of online connected sockets: userId (lowercase) -> Set of socket IDs
 const onlineUsers = new Map();
+const callTimeouts = new Map();
+const callPushCooldowns = new Map();
+
+const createCallRecord = async ({ caller, receiver, callType, status = 'ringing' }) => {
+  const record = {
+    caller,
+    receiver,
+    callType: callType === 'audio' ? 'audio' : 'video',
+    status,
+    startedAt: new Date(),
+    answeredAt: null,
+    endedAt: status === 'missed' ? new Date() : null,
+    durationSeconds: 0,
+  };
+  if (mongoose.connection.readyState === 1) {
+    try {
+      return (await Call.create(record)).toObject();
+    } catch (error) {
+      console.warn('[Calls] Could not persist call record; using memory fallback:', error.message);
+    }
+  }
+  const memoryRecord = { _id: `mem_call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ...record };
+  memoryStore.calls.unshift(memoryRecord);
+  return memoryRecord;
+};
+
+const findCallRecord = async (callId, userId, partnerId) => {
+  if (!callId) return null;
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const call = await Call.findOne({
+        _id: callId,
+        $or: [
+          { caller: userId, receiver: partnerId },
+          { caller: partnerId, receiver: userId },
+        ],
+      }).lean();
+      if (call) return call;
+    } catch (error) {
+      console.warn('[Calls] Could not load call record:', error.message);
+    }
+  }
+  return memoryStore.calls.find((call) =>
+    String(call._id) === String(callId)
+    && ((call.caller === userId && call.receiver === partnerId)
+      || (call.caller === partnerId && call.receiver === userId))
+  ) || null;
+};
+
+const updateCallRecord = async (callId, userId, partnerId, updates, expectedStatus) => {
+  if (!callId) return null;
+  const filter = {
+    _id: callId,
+    $or: [
+      { caller: userId, receiver: partnerId },
+      { caller: partnerId, receiver: userId },
+    ],
+    ...(expectedStatus ? { status: expectedStatus } : {}),
+  };
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const call = await Call.findOneAndUpdate(filter, { $set: updates }, { new: true }).lean();
+      if (call) return call;
+    } catch (error) {
+      console.warn('[Calls] Could not update call record:', error.message);
+    }
+  }
+  const call = memoryStore.calls.find((item) =>
+    String(item._id) === String(callId)
+    && ((item.caller === userId && item.receiver === partnerId)
+      || (item.caller === partnerId && item.receiver === userId))
+    && (!expectedStatus || item.status === expectedStatus)
+  );
+  if (!call) return null;
+  Object.assign(call, updates);
+  return call;
+};
+
+const sendMissedCallPush = async ({ caller, receiver, callerName, callType, callId }) => {
+  const now = Date.now();
+  const cooldownKey = `${caller}:${receiver}`;
+  const lastSentAt = callPushCooldowns.get(cooldownKey) || 0;
+  if (now - lastSentAt < 30000) return;
+  callPushCooldowns.set(cooldownKey, now);
+
+  let showCallDetails = false;
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const user = await User.findOne({ userId: receiver })
+        .select('notificationPreferences.showCallDetails')
+        .lean();
+      showCallDetails = Boolean(user?.notificationPreferences?.showCallDetails);
+    } catch (error) {
+      console.warn('[Calls] Could not load call notification preference:', error.message);
+    }
+  } else {
+    showCallDetails = Boolean(
+      memoryStore.users.get(receiver)?.notificationPreferences?.showCallDetails
+    );
+  }
+
+  const callLabel = callType === 'audio' ? 'voice' : 'video';
+  sendPushNotification(receiver, {
+    title: 'RoomChat',
+    body: showCallDetails
+      ? `Missed ${callLabel} call from ${callerName || 'your partner'}`
+      : `You have a missed ${callLabel} call`,
+    icon: '/roomchat-notification.svg',
+    badge: '/roomchat-notification.svg',
+    tag: `roomchat_missed_call_${callId}`,
+    data: { url: '/', kind: 'missed_call', callId },
+    actions: [
+      { action: 'open', title: 'Open RoomChat' },
+      { action: 'dismiss', title: 'Dismiss' },
+    ],
+  }).catch((error) => console.warn('[Calls] Missed-call push failed:', error.message));
+};
 
 const getCoupleRoomId = (userA, userB) => {
   return [userA.toLowerCase(), userB.toLowerCase()].sort().join('___');
@@ -142,6 +272,7 @@ const setupSocketHandlers = (io) => {
           mediaDuration,
           replyTo,
           isBurnNote,
+          isViewOnce,
           burnAfterSeconds,
           clientTempId,
         } = messageData;
@@ -161,9 +292,10 @@ const setupSocketHandlers = (io) => {
             );
           }
           if (previousMessage) {
-            io.to(roomId).emit('receive_message', previousMessage);
+            const safePreviousMessage = sanitizeMessageForClient(previousMessage);
+                io.to(roomId).emit('receive_message', safePreviousMessage);
             if (typeof ackCallback === 'function') {
-              ackCallback({ success: true, message: previousMessage });
+                  ackCallback({ success: true, message: safePreviousMessage });
             }
             return;
           }
@@ -182,12 +314,21 @@ const setupSocketHandlers = (io) => {
           mediaUrl: mediaUrl || null,
           mediaPublicId: mediaPublicId || null,
           mediaDuration: mediaDuration || null,
-          replyTo: replyTo || null,
+          replyTo: replyTo && typeof replyTo === 'object'
+            ? {
+              messageId: typeof replyTo.messageId === 'string' ? replyTo.messageId : null,
+              text: typeof replyTo.text === 'string' ? replyTo.text.slice(0, 1000) : null,
+              senderName: typeof replyTo.senderName === 'string' ? replyTo.senderName.slice(0, 80) : null,
+              type: typeof replyTo.type === 'string' ? replyTo.type : null,
+            }
+            : null,
           reactions: [],
           status: partnerIsOnlineNow ? 'delivered' : 'sent',
           deliveredAt: partnerIsOnlineNow ? msgTime : null,
           readAt: null,
           isBurnNote: Boolean(isBurnNote),
+          isViewOnce: Boolean(isViewOnce && ['image', 'gif'].includes(type)),
+          viewOnceViewedAt: null,
           burnAfterSeconds: burnAfterSeconds || 10,
           viewedAt: null,
           isBurned: false,
@@ -219,7 +360,8 @@ const setupSocketHandlers = (io) => {
         }
 
         // Broadcast to couple room
-        io.to(roomId).emit('receive_message', savedMessage);
+        const clientMessage = sanitizeMessageForClient(savedMessage);
+        io.to(roomId).emit('receive_message', clientMessage);
 
         // 🔔 Web Push: If partner is offline, send a push notification so they know even with tab closed
         if (!partnerIsOnlineNow) {
@@ -241,7 +383,7 @@ const setupSocketHandlers = (io) => {
           const previewText = showMessagePreview
             ? (newMsgPayload.text
               ? (newMsgPayload.text.length > 60 ? newMsgPayload.text.slice(0, 57) + '...' : newMsgPayload.text)
-              : (newMsgPayload.type === 'image' ? '📷 Sent a photo' : newMsgPayload.type === 'audio' ? '🎵 Sent a voice note' : 'New message'))
+              : (['image', 'gif'].includes(newMsgPayload.type) ? '📷 Sent a photo' : newMsgPayload.type === 'audio' ? '🎵 Sent a voice note' : 'New message'))
             : 'New message';
 
           // Fetch sender's display name for notification title
@@ -249,15 +391,15 @@ const setupSocketHandlers = (io) => {
           sendPushNotification(partnerId, {
             title: senderName,
             body: previewText,
-            icon: '/favicon.svg',
-            badge: '/favicon.svg',
+            icon: '/roomchat-notification.svg',
+            badge: '/roomchat-notification.svg',
             tag: `msg_${roomId}`,
             data: { url: '/' },
           }).catch(() => {}); // Fire and forget
         }
 
         if (typeof ackCallback === 'function') {
-          ackCallback({ success: true, message: savedMessage });
+          ackCallback({ success: true, message: clientMessage });
         }
       } catch (err) {
         console.error('Socket send_message error:', err);
@@ -504,7 +646,7 @@ const setupSocketHandlers = (io) => {
       socket.to(roomId).emit('partner_typing', { userId, isTyping: false });
     });
 
-    // 8. Burn note expired
+    // 8. Burn note expired and view-once state updates
     socket.on('burn_note_expired', async ({ messageId }) => {
       try {
         if (mongoose.connection.readyState === 1) {
@@ -524,33 +666,152 @@ const setupSocketHandlers = (io) => {
       } catch (err) {}
     });
 
-    // 9. WebRTC Calling Signaling (Voice & Video) with direct socket delivery
-    socket.on('call_user', (payload) => {
+    socket.on('view_once_opened', async ({ messageId }) => {
+      if (typeof messageId !== 'string' || messageId.length > 80) return;
+      try {
+        let openedMessage = null;
+        if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(messageId)) {
+          openedMessage = await Message.findOne({
+            _id: messageId,
+            sender: partnerId,
+            receiver: userId,
+            isViewOnce: true,
+            viewOnceViewedAt: { $ne: null },
+          }).select('_id').lean();
+        } else {
+          openedMessage = memoryStore.messages.find((message) =>
+            String(message._id) === messageId
+            && message.sender === partnerId
+            && message.receiver === userId
+            && message.isViewOnce
+            && message.viewOnceViewedAt
+          );
+        }
+        if (openedMessage) io.to(roomId).emit('view_once_opened', { messageId, viewedBy: userId });
+      } catch (error) {
+        console.warn('[Messages] Could not verify view-once state update:', error.message);
+      }
+    });
+
+    // 9. WebRTC calling, call-history recording, and missed-call alerts.
+    socket.on('request_offline_call', async (payload, ackCallback) => {
+      try {
+        const partnerSockets = onlineUsers.get(partnerId);
+        if (partnerSockets?.size) {
+          if (typeof ackCallback === 'function') ackCallback({ success: false, reason: 'partner_online' });
+          return;
+        }
+
+        const call = await createCallRecord({
+          caller: userId,
+          receiver: partnerId,
+          callType: payload?.callType,
+          status: 'missed',
+        });
+        await sendMissedCallPush({
+          caller: userId,
+          receiver: partnerId,
+          callerName: displayName,
+          callType: call.callType,
+          callId: call._id,
+        });
+        const result = { success: true, call };
+        if (typeof ackCallback === 'function') ackCallback(result);
+        socket.emit('call_attempt_logged', result);
+      } catch (error) {
+        console.error('[Calls] Could not record offline call attempt:', error);
+        if (typeof ackCallback === 'function') ackCallback({ success: false });
+      }
+    });
+
+    socket.on('call_user', async (payload) => {
       const partnerSockets = onlineUsers.get(partnerId);
       const isPartnerInRoom = partnerSockets && partnerSockets.size > 0;
       if (!isPartnerInRoom) {
-        socket.emit('call_failed', { reason: 'partner_offline' });
+        try {
+          const call = await createCallRecord({
+            caller: userId,
+            receiver: partnerId,
+            callType: payload?.callType,
+            status: 'missed',
+          });
+          await sendMissedCallPush({
+            caller: userId,
+            receiver: partnerId,
+            callerName: displayName,
+            callType: call.callType,
+            callId: call._id,
+          });
+          socket.emit('call_failed', { reason: 'partner_offline', callId: call._id });
+        } catch (error) {
+          console.error('[Calls] Could not record failed call:', error);
+          socket.emit('call_failed', { reason: 'partner_offline' });
+        }
         return;
       }
 
       console.log(`[WebRTC] ${userId} calling ${partnerId} (${payload.callType || 'video'})`);
+      const call = await createCallRecord({
+        caller: userId,
+        receiver: partnerId,
+        callType: payload.callType,
+        status: 'ringing',
+      });
+      const callId = String(call._id);
       const callData = {
+        callId,
         callerId: userId,
         callerName: displayName,
-        callType: payload.callType || 'video',
+        callType: call.callType,
         offer: payload.offer,
       };
 
+      socket.emit('call_started', { callId, startedAt: call.startedAt });
       // Deliver once to the partner's active sockets. Room + direct delivery
       // duplicated every signaling event and could open multiple incoming calls.
       partnerSockets.forEach((sId) => {
         io.to(sId).emit('incoming_call', callData);
       });
+
+      const timeout = setTimeout(async () => {
+        const endedAt = new Date();
+        const missedCall = await updateCallRecord(
+          callId,
+          userId,
+          partnerId,
+          { status: 'missed', endedAt },
+          'ringing'
+        );
+        callTimeouts.delete(callId);
+        if (!missedCall) return;
+        await sendMissedCallPush({
+          caller: userId,
+          receiver: partnerId,
+          callerName: displayName,
+          callType: call.callType,
+          callId,
+        });
+        io.to(roomId).emit('call_ended', { callId, by: userId, reason: 'no_answer' });
+      }, 40000);
+      callTimeouts.set(callId, timeout);
     });
 
-    socket.on('answer_call', (payload) => {
+    socket.on('answer_call', async (payload) => {
       console.log(`[WebRTC] ${userId} answered call from ${partnerId}`);
+      const answeredAt = new Date();
+      const call = await updateCallRecord(
+        payload?.callId,
+        userId,
+        partnerId,
+        { status: 'ongoing', answeredAt },
+        'ringing'
+      );
+      if (call?.status === 'ongoing' && callTimeouts.has(String(payload.callId))) {
+        clearTimeout(callTimeouts.get(String(payload.callId)));
+        callTimeouts.delete(String(payload.callId));
+      }
       const answerData = {
+        callId: payload?.callId,
         responderId: userId,
         answer: payload.answer,
       };
@@ -573,9 +834,22 @@ const setupSocketHandlers = (io) => {
       }
     });
 
-    socket.on('reject_call', (payload) => {
+    socket.on('reject_call', async (payload) => {
       console.log(`[WebRTC] ${userId} rejected call from ${partnerId}`);
+      const endedAt = new Date();
+      const call = await updateCallRecord(
+        payload?.callId,
+        userId,
+        partnerId,
+        { status: 'declined', endedAt },
+        'ringing'
+      );
+      if (callTimeouts.has(String(payload?.callId))) {
+        clearTimeout(callTimeouts.get(String(payload.callId)));
+        callTimeouts.delete(String(payload.callId));
+      }
       const rejectData = {
+        callId: payload?.callId,
         by: userId,
         reason: payload?.reason || 'declined',
       };
@@ -586,9 +860,42 @@ const setupSocketHandlers = (io) => {
       }
     });
 
-    socket.on('end_call', (payload) => {
+    socket.on('end_call', async (payload) => {
       console.log(`[WebRTC] ${userId} ended call with ${partnerId}`);
+      const callId = payload?.callId;
+      const currentCall = await findCallRecord(callId, userId, partnerId);
+      if (currentCall && ['ringing', 'ongoing'].includes(currentCall.status)) {
+        const endedAt = new Date();
+        const missed = currentCall.status === 'ringing' && payload?.reason === 'no_answer';
+        const status = currentCall.status === 'ongoing'
+          ? 'completed'
+          : missed ? 'missed' : 'cancelled';
+        const durationSeconds = currentCall.answeredAt
+          ? Math.max(0, Math.floor((endedAt.getTime() - new Date(currentCall.answeredAt).getTime()) / 1000))
+          : 0;
+        const updatedCall = await updateCallRecord(
+          callId,
+          userId,
+          partnerId,
+          { status, endedAt, durationSeconds },
+          currentCall.status
+        );
+        if (updatedCall?.status === 'missed') {
+          await sendMissedCallPush({
+            caller: currentCall.caller,
+            receiver: currentCall.receiver,
+            callerName: displayName,
+            callType: currentCall.callType,
+            callId,
+          });
+        }
+      }
+      if (callTimeouts.has(String(callId))) {
+        clearTimeout(callTimeouts.get(String(callId)));
+        callTimeouts.delete(String(callId));
+      }
       const endData = {
+        callId,
         by: userId,
         reason: payload?.reason || 'ended',
       };

@@ -50,6 +50,7 @@ function MessageBubble({
   onEdit,
   onReact,
   onBurnNoteView,
+  onViewOnce,
   onImageClick,
   onOpenInfo,
   onCopy,
@@ -70,6 +71,7 @@ function MessageBubble({
   const [showActions, setShowActions] = useState(false);
   const [actionMenuPosition, setActionMenuPosition] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [isOpeningViewOnce, setIsOpeningViewOnce] = useState(false);
   const [editText, setEditText] = useState(message.text || '');
   const audioRef = useRef(null);
   const messageRef = useRef(null);
@@ -416,7 +418,7 @@ function MessageBubble({
                 ))}
               </div>
             )}
-            {(message.text || message.mediaUrl) && (
+            {(message.text || (message.mediaUrl && !message.isViewOnce)) && (
               <button type="button" role="menuitem" onClick={() => finishAction(() => onCopy?.(message))} className={actionItemClass}>
                 <Copy className="h-4 w-4" /> Copy
               </button>
@@ -434,7 +436,7 @@ function MessageBubble({
               <Pin className={`h-4 w-4 ${message.isPinned ? 'fill-current' : ''}`} />
               {message.isPinned ? 'Unpin message' : 'Pin message'}
             </button>
-            {isOwn && message.type === 'text' && !message.isBurnNote && (
+            {isOwn && message.type === 'text' && !message.isBurnNote && !message.isViewOnce && (
               <button
                 type="button"
                 role="menuitem"
@@ -507,7 +509,11 @@ function MessageBubble({
               {message.replyTo.senderName || 'Reply'}
             </span>
             <span className="line-clamp-1 opacity-80 text-[11px]">
-              {message.replyTo.text || (message.replyTo.type === 'image' ? '📷 Photo' : '🎵 Voice Note')}
+              {message.replyTo.text || (
+                ['image', 'gif'].includes(message.replyTo.type)
+                  ? '📷 Photo'
+                  : message.replyTo.type === 'sticker' ? '✨ Sticker' : '🎵 Voice Note'
+              )}
             </span>
           </button>
         )}
@@ -574,12 +580,58 @@ function MessageBubble({
           </div>
         ) : (
           <>
-            {/* Image media with save-to-gallery */}
-            {message.type === 'image' && message.mediaUrl && (
+            {message.type === 'sticker' && (
+              <span
+                className="roomchat-sticker"
+                role="img"
+                aria-label="Sticker"
+              >
+                {message.text || '✨'}
+              </span>
+            )}
+
+            {message.isViewOnce && (
+              <div className={`mb-2 flex min-w-48 items-center gap-3 rounded-xl border px-3 py-3 ${
+                isDark ? 'border-violet-300/20 bg-black/10' : 'border-white/20 bg-black/5'
+              }`}>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/10">
+                  <Eye className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">
+                    {message.isViewOnceViewed ? 'Photo opened' : isOwn ? 'View-once photo sent' : 'Photo — view once'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] opacity-70">
+                    {message.isViewOnceViewed ? 'This photo can’t be opened again.' : isOwn ? 'It disappears after your partner opens it.' : 'Opens once, then disappears from chat.'}
+                  </p>
+                  <p className="mt-1 text-[10px] opacity-60">Screenshots can’t be blocked.</p>
+                </div>
+                {!isOwn && !message.isViewOnceViewed && (
+                  <button
+                    type="button"
+                    disabled={isOpeningViewOnce}
+                    onClick={async () => {
+                      setIsOpeningViewOnce(true);
+                      try {
+                        await onViewOnce?.(message);
+                      } finally {
+                        setIsOpeningViewOnce(false);
+                      }
+                    }}
+                    className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                  >
+                    {isOpeningViewOnce ? 'Opening…' : 'Open'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Image and animated GIF media */}
+            {['image', 'gif'].includes(message.type) && message.mediaUrl && !message.isViewOnce && (
               <div className="group/img relative mb-2 overflow-hidden rounded-xl">
                 <img
                   src={message.mediaUrl}
-                  alt={isOwn ? 'Photo you shared' : 'Photo shared by your partner'}
+                  alt={message.type === 'gif' ? 'Animated GIF' : isOwn ? 'Photo you shared' : 'Photo shared by your partner'}
                   onClick={() => onImageClick && onImageClick(message.mediaUrl)}
                   className="max-h-72 w-full cursor-pointer rounded-xl object-cover transition-opacity hover:opacity-95"
                   loading="lazy"
@@ -587,7 +639,7 @@ function MessageBubble({
                 />
                 <button
                   type="button"
-                  onClick={(e) => handleSaveToDevice(e, message.mediaUrl, `photo_${Date.now()}.jpg`)}
+                  onClick={(e) => handleSaveToDevice(e, message.mediaUrl, `${message.type === 'gif' ? 'animation' : 'photo'}_${Date.now()}.${message.type === 'gif' ? 'gif' : 'jpg'}`)}
                   className="absolute bottom-2 right-2 p-1.5 bg-black/70 hover:bg-black/90 text-white rounded-lg backdrop-blur-xs opacity-90 hover:opacity-100 transition-all flex items-center gap-1 text-[11px]"
                   title="Save to Gallery"
                 >
@@ -697,7 +749,7 @@ function MessageBubble({
             )}
 
             {/* Message Text */}
-            {message.text && (
+            {message.text && message.type !== 'sticker' && (
               <p className="select-text whitespace-pre-wrap break-words text-[15px] leading-6 [overflow-wrap:anywhere]">
                 {renderTextWithLinks(message.text)}
               </p>

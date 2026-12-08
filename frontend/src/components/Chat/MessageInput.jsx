@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Eye,
   Flame,
   Image as ImageIcon,
   LoaderCircle,
   Mic,
   Plus,
   Send,
+  Sparkles,
   Square,
   Smile,
   Trash2,
@@ -15,6 +17,7 @@ import {
 import { apiUploadMedia } from '../../services/api';
 
 const EMOJI_OPTIONS = ['😀', '🥰', '😂', '😊', '😍', '😘', '😢', '😮', '👏', '👍', '❤️', '🔥'];
+const STICKER_OPTIONS = ['🫶', '🥰', '💖', '🐱', '🐻', '🎉', '😻', '💌'];
 
 export default function MessageInput({
   onSendMessage,
@@ -35,6 +38,8 @@ export default function MessageInput({
   const [uploadError, setUploadError] = useState('');
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showStickerPicker, setShowStickerPicker] = useState(false);
+  const [isViewOnce, setIsViewOnce] = useState(false);
 
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -72,7 +77,6 @@ export default function MessageInput({
     messageId: replyingTo._id,
     text: replyingTo.text,
     senderName: replyingTo.senderName,
-    mediaUrl: replyingTo.mediaUrl,
     type: replyingTo.type,
   } : undefined;
 
@@ -127,7 +131,7 @@ export default function MessageInput({
     });
   };
 
-  const sendUploadedMedia = (uploadRes, fileType) => {
+  const sendUploadedMedia = (uploadRes, fileType, viewOnce = false) => {
     if (!uploadRes.success || !uploadRes.mediaUrl) {
       throw new Error(uploadRes.message || 'The upload completed without a media link.');
     }
@@ -136,20 +140,26 @@ export default function MessageInput({
       mediaUrl: uploadRes.mediaUrl,
       mediaPublicId: uploadRes.publicId,
       text: text.trim(),
+      isViewOnce: viewOnce,
       ...(replyingTo ? { replyTo: replyPayload() } : {}),
     });
     setText('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     onCancelReply?.();
+    if (viewOnce) setIsViewOnce(false);
   };
 
-  const handleFileSelect = async (event) => {
-    const file = event.target.files?.[0];
+  const processMediaFile = async (file) => {
     if (!file) return;
-    const fileType = file.type.startsWith('video/') ? 'video' : 'image';
+    const fileType = file.type === 'image/gif'
+      ? 'gif'
+      : file.type.startsWith('video/') ? 'video' : 'image';
     if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
       setUploadError('Choose an image or video. Other document types are not supported yet.');
-      event.target.value = '';
+      return;
+    }
+    if (isViewOnce && !['image', 'gif'].includes(fileType)) {
+      setUploadError('View once is available for photos and GIFs, not videos.');
       return;
     }
 
@@ -157,14 +167,38 @@ export default function MessageInput({
     setUploadError('');
     try {
       const uploadRes = await apiUploadMedia(file, fileType);
-      sendUploadedMedia(uploadRes, fileType);
+      sendUploadedMedia(uploadRes, fileType, isViewOnce);
     } catch (error) {
       console.error('Media upload failed:', error);
       setUploadError(error.message || 'Media upload failed. Please try again.');
     } finally {
       setIsUploading(false);
-      event.target.value = '';
     }
+  };
+
+  const handleFileSelect = async (event) => {
+    await processMediaFile(event.target.files?.[0]);
+    event.target.value = '';
+  };
+
+  const handlePasteImage = async (event) => {
+    const imageItem = [...(event.clipboardData?.items || [])]
+      .find((item) => item.kind === 'file' && item.type.startsWith('image/'));
+    const file = imageItem?.getAsFile();
+    if (!file) return;
+    event.preventDefault();
+    const namedFile = file.name ? file : new File(
+      [file],
+      `pasted-image-${Date.now()}.${file.type.split('/')[1] || 'png'}`,
+      { type: file.type }
+    );
+    await processMediaFile(namedFile);
+  };
+
+  const sendSticker = (sticker) => {
+    onSendMessage({ type: 'sticker', text: sticker });
+    setShowStickerPicker(false);
+    setShowAttachmentMenu(false);
   };
 
   const startRecordingVoice = async () => {
@@ -303,6 +337,17 @@ export default function MessageInput({
         </div>
       )}
 
+      {isViewOnce && (
+        <div className={`mb-2 flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+          isDark ? 'border-violet-400/30 bg-violet-400/10 text-violet-200' : 'border-violet-200 bg-violet-50 text-violet-700'
+        }`}>
+          <span className="flex items-center gap-2"><Eye className="h-4 w-4" /> Next photo or GIF can be opened once</span>
+          <button type="button" onClick={() => setIsViewOnce(false)} aria-label="Turn off view once">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {uploadError && <p role="alert" className="mb-2 text-xs text-rose-500">{uploadError}</p>}
 
       <input
@@ -371,11 +416,36 @@ export default function MessageInput({
                     isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'
                   }`}
                 >
-                  <ImageIcon className="h-4 w-4" /> Photo or video
+                  <ImageIcon className="h-4 w-4" /> Photo, GIF or video
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setIsBurnNote((enabled) => !enabled); setShowAttachmentMenu(false); }}
+                  onClick={() => {
+                    setShowStickerPicker((open) => !open);
+                    setShowAttachmentMenu(false);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${
+                    isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4" /> Send a sticker
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsViewOnce((enabled) => !enabled);
+                    setIsBurnNote(false);
+                    setShowAttachmentMenu(false);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${
+                    isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'
+                  }`}
+                >
+                  <Eye className="h-4 w-4" /> {isViewOnce ? 'Turn view once off' : 'Send photo/GIF once'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsBurnNote((enabled) => !enabled); setIsViewOnce(false); setShowAttachmentMenu(false); }}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${
                     isDark ? 'text-violet-100 hover:bg-violet-800/40' : 'text-slate-700 hover:bg-violet-50'
                   }`}
@@ -383,6 +453,26 @@ export default function MessageInput({
                   <Flame className="h-4 w-4 text-amber-500" />
                   {isBurnNote ? 'Turn burn note off' : 'Burn-after-reading note'}
                 </button>
+              </div>
+            )}
+            {showStickerPicker && (
+              <div className={`absolute bottom-full left-0 z-30 mb-2 grid w-52 grid-cols-4 gap-1 rounded-2xl border p-2 shadow-xl ${
+                isDark ? 'border-violet-500/20 bg-[#17133b]' : 'border-slate-200 bg-white'
+              }`}>
+                {STICKER_OPTIONS.map((sticker) => (
+                  <button
+                    key={sticker}
+                    type="button"
+                    onClick={() => sendSticker(sticker)}
+                    className="flex h-11 items-center justify-center rounded-xl text-2xl transition-transform hover:scale-110 hover:bg-violet-500/10"
+                    aria-label={`Send ${sticker} sticker`}
+                  >
+                    {sticker}
+                  </button>
+                ))}
+                <p className={`col-span-4 px-1 pb-1 text-center text-[10px] ${isDark ? 'text-violet-300/60' : 'text-slate-400'}`}>
+                  Stickers are shared as animated chat reactions
+                </p>
               </div>
             )}
           </div>
@@ -395,6 +485,7 @@ export default function MessageInput({
               value={text}
               onChange={handleTextChange}
               onKeyDown={handleKeyDown}
+              onPaste={handlePasteImage}
               rows={1}
               maxLength={5000}
               placeholder="Message your person..."

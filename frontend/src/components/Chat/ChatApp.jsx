@@ -6,10 +6,12 @@ import LiveCameraModal from '../Modals/LiveCameraModal';
 import ImageLightboxModal from '../Modals/ImageLightboxModal';
 import SettingsModal from '../Modals/SettingsModal';
 import CallModal from '../Modals/CallModal';
+import CallHistoryModal from '../Modals/CallHistoryModal';
 import MessageInfoModal from '../Modals/MessageInfoModal';
 import { 
   apiGetMessages, 
   apiBurnNoteAction, 
+  apiViewOnceMedia,
   apiDeleteMessage,
   apiEditMessage,
   apiReactMessage,
@@ -105,6 +107,9 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
     return sessionUser.notificationPreferences?.showMessagePreview
       ?? localStorage.getItem('roomchat_notification_preview') === 'true';
   });
+  const [showCallDetails, setShowCallDetails] = useState(
+    Boolean(sessionUser.notificationPreferences?.showCallDetails)
+  );
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -139,7 +144,12 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   // Modals state
   const [cameraOpen, setCameraOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [callHistoryOpen, setCallHistoryOpen] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState(null);
+  const [isLightboxViewOnce, setIsLightboxViewOnce] = useState(false);
+  useEffect(() => () => {
+    if (lightboxImageUrl?.startsWith('blob:')) URL.revokeObjectURL(lightboxImageUrl);
+  }, [lightboxImageUrl]);
   const infoModalMessage = infoModalMessageId
     ? messages.find((message) => String(message._id) === String(infoModalMessageId))
       || searchResults?.find((message) => String(message._id) === String(infoModalMessageId))
@@ -162,6 +172,19 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       setNotificationPreviewEnabled(!nextValue);
       localStorage.setItem('roomchat_notification_preview', String(!nextValue));
       alert('Could not save notification preview preference. Please try again.');
+    }
+  };
+
+  const handleToggleCallDetails = async () => {
+    const nextValue = !showCallDetails;
+    setShowCallDetails(nextValue);
+    try {
+      const result = await apiUpdateNotificationPreferences({ showCallDetails: nextValue });
+      setShowCallDetails(Boolean(result.notificationPreferences?.showCallDetails));
+    } catch (error) {
+      console.error('Could not save call notification preference:', error);
+      setShowCallDetails(!nextValue);
+      alert('Could not save call alert privacy settings. Please try again.');
     }
   };
 
@@ -323,6 +346,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       console.log('[CallDebug] incoming_call received:', data);
       setCallState({
         mode: 'incoming',
+        callId: data.callId,
         callType: data.callType || 'video',
         callerName: data.callerName || partnerRef.current?.displayName || 'Partner',
         callerAvatar: partnerRef.current?.avatarUrl || null,
@@ -412,6 +436,16 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       );
     });
 
+    socket.on('view_once_opened', ({ messageId }) => {
+      const update = (items) => items.map((message) => (
+        String(message._id) === String(messageId)
+          ? { ...message, isViewOnceViewed: true, mediaUrl: null, mediaPublicId: null }
+          : message
+      ));
+      setMessages(update);
+      setSearchResults((items) => items ? update(items) : items);
+    });
+
     if (socket.connected) socket.emit('mark_all_read');
 
     return () => {
@@ -439,6 +473,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       reactions: [],
       status: isPartnerOnlineRef.current ? 'delivered' : 'sent',
       isBurnNote: Boolean(messagePayload.isBurnNote),
+      isViewOnce: Boolean(messagePayload.isViewOnce),
       burnAfterSeconds: messagePayload.burnAfterSeconds || 10,
       createdAt: new Date().toISOString(),
       isOptimistic: true,
@@ -497,6 +532,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
       mediaDuration: message.mediaDuration,
       replyTo: message.replyTo,
       isBurnNote: message.isBurnNote,
+      isViewOnce: message.isViewOnce,
       burnAfterSeconds: message.burnAfterSeconds,
       clientTempId: message.clientTempId,
     }, (error, response) => {
@@ -724,7 +760,28 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   // Start outgoing call
   const handleStartCall = useCallback((callType) => {
     if (isPartnerPresenceKnown && !isPartnerOnline) {
-      alert(`${partner?.displayName || 'Partner'} is currently offline. Calls can only connect when your partner is online.`);
+      const socket = getSocket();
+      if (!socket?.connected) {
+        alert('RoomChat is reconnecting. Wait until it is connected, then try again.');
+        return;
+      }
+      socket.timeout(8000).emit('request_offline_call', { callType }, (error, response) => {
+        if (error || !response?.success) {
+          if (response?.reason === 'partner_online') {
+            setCallState({
+              mode: 'outgoing',
+              callType: callType || 'video',
+              callerName: partner?.displayName || 'Partner',
+              callerAvatar: partner?.avatarUrl || null,
+              callerId: partner?.userId,
+            });
+            return;
+          }
+          alert('Could not send the missed-call alert. Check your connection and try again.');
+          return;
+        }
+        alert(`Missed ${callType === 'audio' ? 'voice' : 'video'} call saved. Your partner will get a push alert if they enabled notifications.`);
+      });
       return;
     }
 
@@ -775,6 +832,27 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
   }, []);
 
   const handleImageClick = useCallback((url) => setLightboxImageUrl(url), []);
+  const handleOpenViewOnce = useCallback(async (message) => {
+    try {
+      const result = await apiViewOnceMedia(message._id);
+      if (!result.success || !result.mediaUrl) {
+        throw new Error(result.message || 'This image is no longer available.');
+      }
+      const markOpened = (items) => items.map((item) => (
+        String(item._id) === String(message._id)
+          ? { ...item, isViewOnceViewed: true, mediaUrl: null, mediaPublicId: null }
+          : item
+      ));
+      setMessages(markOpened);
+      setSearchResults((items) => items ? markOpened(items) : items);
+      getSocket()?.emit('view_once_opened', { messageId: message._id });
+      setIsLightboxViewOnce(true);
+      setLightboxImageUrl(result.mediaUrl);
+    } catch (error) {
+      console.error('Could not open view-once image:', error);
+      alert(error.message || 'Could not open this image.');
+    }
+  }, []);
   const handleOpenInfo = useCallback((message) => setInfoModalMessageId(message._id), []);
 
   return (
@@ -794,6 +872,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         onSelectWallpaper={handleSelectWallpaper}
         onPanicExit={onPanicExit}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenCallHistory={() => setCallHistoryOpen(true)}
         onSearchMessages={handleSearchMessages}
         theme={theme}
       />
@@ -827,6 +906,7 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         onEdit={handleEditMessage}
         onReact={handleReactMessage}
         onBurnNoteView={handleBurnNoteView}
+        onViewOnce={handleOpenViewOnce}
         onImageClick={handleImageClick}
         onOpenInfo={handleOpenInfo}
         onCopy={handleCopyMessage}
@@ -861,6 +941,15 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         theme={theme}
       />
 
+      <CallHistoryModal
+        isOpen={callHistoryOpen}
+        onClose={() => setCallHistoryOpen(false)}
+        currentUserId={currentUser.userId}
+        partner={partner}
+        onCallBack={handleStartCall}
+        theme={theme}
+      />
+
       {/* Camera Modal */}
       <LiveCameraModal
         isOpen={cameraOpen}
@@ -885,12 +974,18 @@ export default function ChatApp({ sessionUser, initialPartner, onPanicExit, them
         onToggleNotifications={handleToggleNotifications}
         notificationPreviewEnabled={notificationPreviewEnabled}
         onToggleNotificationPreview={handleToggleNotificationPreview}
+        showCallDetails={showCallDetails}
+        onToggleCallDetails={handleToggleCallDetails}
       />
 
       {/* Image Lightbox */}
       <ImageLightboxModal
         imageUrl={lightboxImageUrl}
-        onClose={() => setLightboxImageUrl(null)}
+        allowDownload={!isLightboxViewOnce}
+        onClose={() => {
+          setLightboxImageUrl(null);
+          setIsLightboxViewOnce(false);
+        }}
       />
 
       {/* WhatsApp-Style Message Info Modal */}

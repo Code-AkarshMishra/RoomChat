@@ -64,3 +64,18 @@
 .wave-bar {
   animation: waveBar 1s ease-in-out infinite;
 }
+
+@keyframes stickerPop {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50% { transform: rotate(4deg) translateY(-4px); }
+}
+.roomchat-sticker {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  font-size: 3.5rem;
+  line-height: 1.1;
+  animation: stickerPop 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .roomchat-sticker { animation: none; }
+}

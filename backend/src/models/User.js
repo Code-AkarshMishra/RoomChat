@@ -39,6 +39,7 @@ const userSchema = new mongoose.Schema(
     },
     notificationPreferences: {
       showMessagePreview: { type: Boolean, default: false },
+      showCallDetails: { type: Boolean, default: false },
     },
     lastSeen: {
       type: Date,

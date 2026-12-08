@@ -7,6 +7,7 @@ import {
   Maximize,
   Minimize,
   MoreHorizontal,
+  PhoneCall,
   Phone,
   Search,
   Settings,
@@ -44,6 +45,7 @@ export default function ChatHeader({
   onSelectWallpaper,
   onPanicExit,
   onOpenSettings,
+  onOpenCallHistory,
   onSearchMessages,
   theme,
 }) {
@@ -225,6 +227,15 @@ export default function ChatHeader({
               >
                 <Phone className="h-4 w-4" />
                 Start voice call
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { onOpenCallHistory?.(); setShowMenu(false); }}
+                className={menuItemClass}
+              >
+                <PhoneCall className="h-4 w-4" />
+                Call history
               </button>
               <button
                 type="button"

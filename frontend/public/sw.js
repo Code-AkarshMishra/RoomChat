@@ -16,8 +16,8 @@ self.addEventListener('push', (event) => {
   let data = {
     title: 'RoomChat',
     body: 'You have a new message',
-    icon: '/favicon.svg',
-    badge: '/favicon.svg',
+    icon: '/roomchat-notification.svg',
+    badge: '/roomchat-notification.svg',
     tag: 'roomchat_msg',
   };
 
@@ -31,13 +31,14 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/favicon.svg',
-    badge: data.badge || '/favicon.svg',
+    icon: data.icon || '/roomchat-notification.svg',
+    badge: data.badge || '/roomchat-notification.svg',
     tag: data.tag || 'roomchat_msg',
-    renotify: true,
+    renotify: Boolean(data.renotify),
+    requireInteraction: data.kind === 'missed_call' || data.data?.kind === 'missed_call',
     vibrate: [200, 100, 200],
     data: data.data || { url: '/' },
-    actions: [
+    actions: Array.isArray(data.actions) ? data.actions : [
       { action: 'open', title: '💬 Open Chat' },
       { action: 'dismiss', title: 'Dismiss' },
     ],

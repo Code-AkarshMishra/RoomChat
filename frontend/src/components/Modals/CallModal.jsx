@@ -61,6 +61,7 @@ export default function CallModal({
   const remoteStreamRef = useRef(new MediaStream());
   const durationTimerRef = useRef(null);
   const timeoutTimerRef = useRef(null);
+  const callIdRef = useRef(callState?.callId || null);
   const mediaConnectionTimerRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
   const pendingLocalCandidatesRef = useRef([]);
@@ -114,8 +115,9 @@ export default function CallModal({
   useEffect(() => {
     isAcceptingCallRef.current = false;
     callAcceptedRef.current = false;
+    callIdRef.current = callState?.callId || null;
     setCallMode(callState?.mode || 'idle');
-  }, [callState?.mode]);
+  }, [callState?.mode, callState?.callId]);
 
   // Clean up all resources
   const cleanUpCall = () => {
@@ -164,7 +166,7 @@ export default function CallModal({
         sounds.stopAll();
         setStatusText('No answer');
         setTimeout(() => {
-          handleEndCall();
+          handleEndCall('no_answer');
         }, 1500);
       }, 35000);
     } else if (callMode === 'connected') {
@@ -347,7 +349,12 @@ export default function CallModal({
     if (!socket) return;
 
     // Caller receives answer
-    const handleAnswer = async ({ answer }) => {
+    const handleCallStarted = ({ callId }) => {
+      callIdRef.current = callId;
+    };
+
+    const handleAnswer = async ({ answer, callId }) => {
+      if (callId) callIdRef.current = callId;
       const pc = peerConnectionRef.current;
       if (pc && pc.signalingState !== 'stable') {
         try {
@@ -420,6 +427,7 @@ export default function CallModal({
     };
 
     socket.on('call_answered', handleAnswer);
+    socket.on('call_started', handleCallStarted);
     socket.on('ice_candidate', handleIceCandidate);
     socket.on('call_rejected', handleCallRejected);
     socket.on('call_ended', handleCallEnded);
@@ -427,6 +435,7 @@ export default function CallModal({
 
     return () => {
       socket.off('call_answered', handleAnswer);
+      socket.off('call_started', handleCallStarted);
       socket.off('ice_candidate', handleIceCandidate);
       socket.off('call_rejected', handleCallRejected);
       socket.off('call_ended', handleCallEnded);
@@ -481,7 +490,7 @@ export default function CallModal({
       await pc.setLocalDescription(answer);
 
       if (socket) {
-        socket.emit('answer_call', { answer: pc.localDescription });
+        socket.emit('answer_call', { callId: callIdRef.current, answer: pc.localDescription });
       }
       flushLocalCandidates();
 
@@ -501,17 +510,17 @@ export default function CallModal({
   const handleRejectCall = () => {
     sounds.stopAll();
     if (socket) {
-      socket.emit('reject_call', { reason: 'declined' });
+      socket.emit('reject_call', { callId: callIdRef.current, reason: 'declined' });
     }
     cleanUpCall();
     onClose();
   };
 
   // Hang up / End active call
-  const handleEndCall = () => {
+  const handleEndCall = (reason = 'user_ended') => {
     sounds.stopAll();
     if (socket) {
-      socket.emit('end_call', { reason: 'user_ended' });
+      socket.emit('end_call', { callId: callIdRef.current, reason });
     }
     cleanUpCall();
     onClose();

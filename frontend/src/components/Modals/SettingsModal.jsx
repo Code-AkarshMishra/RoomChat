@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { 
   Bell,
   BellOff,
+  PhoneCall,
   X, 
   User, 
   Camera, 
@@ -37,6 +38,8 @@ export default function SettingsModal({
   onToggleNotifications,
   notificationPreviewEnabled,
   onToggleNotificationPreview,
+  showCallDetails,
+  onToggleCallDetails,
 }) {
   const [displayName, setDisplayName] = useState(currentUser?.displayName || '');
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatarUrl || '');
@@ -283,6 +286,31 @@ export default function SettingsModal({
             >
               <span className={`block w-4 h-4 rounded-full bg-white transition-transform ${
                 notificationPreviewEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`} />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <span className={`flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-violet-200' : 'text-slate-700'}`}>
+                <PhoneCall className="h-3.5 w-3.5" /> Show caller name in missed-call alerts
+              </span>
+              <p className={`mt-0.5 text-[10px] ${isDark ? 'text-violet-400/70' : 'text-slate-500'}`}>
+                Off keeps the alert generic on your lock screen.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showCallDetails}
+              onClick={onToggleCallDetails}
+              className={`h-6 w-11 flex-shrink-0 rounded-full p-1 transition-colors ${
+                showCallDetails ? 'bg-violet-600' : isDark ? 'bg-slate-700' : 'bg-slate-300'
+              }`}
+              aria-label="Show caller name in missed-call alerts"
+            >
+              <span className={`block h-4 w-4 rounded-full bg-white transition-transform ${
+                showCallDetails ? 'translate-x-5' : 'translate-x-0'
               }`} />
             </button>
           </div>

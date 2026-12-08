@@ -23,6 +23,7 @@ function MessageList({
   onEdit,
   onReact,
   onBurnNoteView,
+  onViewOnce,
   onImageClick,
   onOpenInfo,
   onCopy,
@@ -247,6 +248,7 @@ function MessageList({
               onEdit={onEdit}
               onReact={onReact}
               onBurnNoteView={onBurnNoteView}
+              onViewOnce={onViewOnce}
               onImageClick={onImageClick}
               onOpenInfo={onOpenInfo}
               onCopy={onCopy}

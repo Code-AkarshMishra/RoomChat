@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Check, 
   CheckCheck, 
@@ -67,9 +68,12 @@ function MessageBubble({
   const [audioPlaybackError, setAudioPlaybackError] = useState(false);
   const [showReactPicker, setShowReactPicker] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [actionMenuPosition, setActionMenuPosition] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(message.text || '');
   const audioRef = useRef(null);
+  const messageRef = useRef(null);
+  const actionButtonRef = useRef(null);
   const actionMenuRef = useRef(null);
   const longPressTimerRef = useRef(null);
   const longPressTriggeredRef = useRef(false);
@@ -85,6 +89,28 @@ function MessageBubble({
   const [isIncinerated, setIsIncinerated] = useState(message.isBurned || false);
 
   const isDark = theme === 'dark';
+
+  const openActions = () => {
+    const messageRect = messageRef.current?.getBoundingClientRect();
+    if (!messageRect) return;
+
+    const menuWidth = 208;
+    const safeBottom = 88;
+    const estimatedMenuHeight = Math.min(340, Math.max(160, window.innerHeight - safeBottom - 16));
+    const availableAbove = messageRect.top - 12;
+    const availableBelow = window.innerHeight - messageRect.bottom - safeBottom;
+    const placeAbove = availableBelow < Math.min(280, estimatedMenuHeight) && availableAbove > availableBelow;
+    const maxHeight = Math.max(140, Math.min(estimatedMenuHeight, placeAbove ? availableAbove : availableBelow));
+    const preferredLeft = isOwn ? messageRect.right - menuWidth : messageRect.left;
+    const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - menuWidth - 8));
+    const top = placeAbove
+      ? Math.max(8, messageRect.top - maxHeight - 8)
+      : Math.min(messageRect.bottom + 8, window.innerHeight - safeBottom - maxHeight);
+
+    setActionMenuPosition({ left, top, maxHeight });
+    setShowActions(true);
+  };
+
   // --- SWIPE TO REPLY HANDLERS (Mobile touch swipe) ---
   const handleTouchStart = (e) => {
     touchStartRef.current = {
@@ -97,7 +123,7 @@ function MessageBubble({
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
     longPressTimerRef.current = setTimeout(() => {
       longPressTriggeredRef.current = true;
-      setShowActions(true);
+      openActions();
       if (navigator.vibrate) navigator.vibrate(18);
     }, 500);
   };
@@ -130,8 +156,12 @@ function MessageBubble({
     }
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (event) => {
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    if (longPressTriggeredRef.current) {
+      event?.preventDefault();
+      event?.stopPropagation();
+    }
     if (swipeOffset >= 42) {
       if (navigator.vibrate) navigator.vibrate(25);
       onReply(message);
@@ -143,14 +173,39 @@ function MessageBubble({
   useEffect(() => {
     if (!showActions) return undefined;
     const closeOnOutsideClick = (event) => {
-      if (!actionMenuRef.current?.contains(event.target)) {
+      if (
+        !actionMenuRef.current?.contains(event.target)
+        && !actionButtonRef.current?.contains(event.target)
+      ) {
         setShowActions(false);
         setShowReactPicker(false);
       }
     };
+    const closeOnScroll = (event) => {
+      if (!actionMenuRef.current?.contains(event.target)) setShowActions(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setShowActions(false);
+    };
     document.addEventListener('pointerdown', closeOnOutsideClick);
-    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('scroll', closeOnScroll, true);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('scroll', closeOnScroll, true);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
   }, [showActions]);
+
+  useLayoutEffect(() => {
+    if (!showActions || !actionMenuRef.current || !actionMenuPosition) return;
+    const menuRect = actionMenuRef.current.getBoundingClientRect();
+    const safeBottom = 88;
+    const top = Math.min(menuRect.top, window.innerHeight - safeBottom - menuRect.height);
+    if (Math.abs(top - actionMenuPosition.top) > 1) {
+      setActionMenuPosition((position) => ({ ...position, top: Math.max(8, top) }));
+    }
+  }, [showActions, actionMenuPosition]);
 
   useEffect(() => () => {
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
@@ -269,17 +324,19 @@ function MessageBubble({
 
   return (
     <div
+      ref={messageRef}
       id={`message-${message._id}`}
       className={`group relative flex flex-col ${isGroupedWithNext ? 'mb-0.5' : 'mb-3'} ${
         isOwn ? 'items-end' : 'items-start'
-      } touch-pan-y`}
+      } select-none touch-pan-y`}
+      style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
       onContextMenu={(event) => {
         event.preventDefault();
-        setShowActions(true);
+        openActions();
       }}
     >
       {/* Swipe Reply indicator behind bubble on swipe right */}
@@ -295,7 +352,6 @@ function MessageBubble({
       )}
 
       <div
-        ref={actionMenuRef}
         className={`absolute -top-9 z-20 ${isOwn ? 'right-0' : 'left-0'} transition-opacity ${
           showActions
             ? 'pointer-events-auto opacity-100'
@@ -303,8 +359,12 @@ function MessageBubble({
         }`}
       >
         <button
+          ref={actionButtonRef}
           type="button"
-          onClick={() => setShowActions((open) => !open)}
+          onClick={() => {
+            if (showActions) setShowActions(false);
+            else openActions();
+          }}
           className={`flex h-8 w-8 items-center justify-center rounded-full border shadow-sm ${
             isDark ? 'border-violet-500/20 bg-[#17133b] text-violet-200' : 'border-slate-200 bg-white text-slate-600'
           }`}
@@ -314,12 +374,20 @@ function MessageBubble({
         >
           <MoreHorizontal className="h-4 w-4" />
         </button>
-        {showActions && (
+        {showActions && actionMenuPosition && createPortal(
           <div
+            ref={actionMenuRef}
             role="menu"
-            className={`absolute top-full mt-1 w-52 rounded-xl border p-1.5 shadow-xl ${
-              isOwn ? 'right-0' : 'left-0'
-            } ${isDark ? 'border-violet-500/20 bg-[#17133b]' : 'border-slate-200 bg-white'}`}
+            style={{
+              position: 'fixed',
+              left: `${actionMenuPosition.left}px`,
+              top: `${actionMenuPosition.top}px`,
+              width: 'min(13rem, calc(100vw - 1rem))',
+              maxHeight: `${actionMenuPosition.maxHeight}px`,
+            }}
+            className={`z-[100] overflow-y-auto overscroll-contain rounded-xl border p-1.5 shadow-xl ${
+              isDark ? 'border-violet-500/20 bg-[#17133b]' : 'border-slate-200 bg-white'
+            }`}
           >
             <button type="button" role="menuitem" onClick={() => finishAction(() => onReply?.(message))} className={actionItemClass}>
               <CornerUpLeft className="h-4 w-4" /> Reply
@@ -395,7 +463,8 @@ function MessageBubble({
                 <Trash2 className="h-4 w-4" /> Delete message
               </button>
             )}
-          </div>
+          </div>,
+          document.body
         )}
       </div>
 
@@ -450,7 +519,8 @@ function MessageBubble({
               onChange={(event) => setEditText(event.target.value)}
               maxLength={5000}
               rows={Math.min(5, Math.max(2, editText.split('\n').length))}
-              className="w-full min-w-48 rounded-lg bg-black/10 p-2 text-sm text-current outline-none ring-1 ring-violet-300"
+              className="w-full min-w-48 select-text rounded-lg bg-black/10 p-2 text-sm text-current outline-none ring-1 ring-violet-300"
+              style={{ WebkitUserSelect: 'text' }}
               aria-label="Edit message text"
               autoFocus
             />
